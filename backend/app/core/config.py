@@ -1,0 +1,44 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application configuration loaded from environment variables / .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+    )
+
+    # App
+    APP_NAME: str = "Multi-Event Booking Platform"
+    APP_ENV: str = "development"
+    APP_HOST: str = "127.0.0.1"
+    APP_PORT: int = 8000
+
+    # PostgreSQL
+    POSTGRES_HOST: str = "localhost"
+    POSTGRES_PORT: int = 5432
+    POSTGRES_DB: str = "event_booking"
+    POSTGRES_USER: str = "postgres"
+    POSTGRES_PASSWORD: str = "change_me"
+
+    # MongoDB
+    MONGODB_URI: str = "mongodb://localhost:27017"
+    MONGODB_DB: str = "event_booking_logs"
+
+    # Auth / JWT
+    SECRET_KEY: str = "replace_with_a_long_random_secret"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+
+    @property
+    def postgres_url(self) -> str:
+        """SQLAlchemy-compatible PostgreSQL connection string."""
+        return (
+            f"postgresql+psycopg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+            f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+        )
+
+
+# Single shared instance used throughout the app
+settings = Settings()
