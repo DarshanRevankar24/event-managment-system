@@ -230,18 +230,14 @@ source .venv/bin/activate
 
 ### 3. Install backend dependencies
 
-```bash
+From the repository root:
+
+```powershell
 cd backend
-pip install fastapi "uvicorn[standard]" sqlalchemy "psycopg[binary]" pymongo pydantic-settings python-dotenv
-```
-
-If your project has a maintained `requirements.txt`, prefer:
-
-```bash
 pip install -r requirements.txt
 ```
 
-Add any additional dependencies your implementation requires, such as a migration tool or authentication library, to `requirements.txt`.
+The requirements file includes the packages needed by the current API, including `email-validator` for validating registration email addresses. Add future backend dependencies there so setup stays reproducible.
 
 ### 4. Create the PostgreSQL database
 
