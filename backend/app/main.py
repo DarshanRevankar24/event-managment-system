@@ -4,9 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.db.postgres import check_postgres, engine
-from app.db.mongodb import check_mongo
-from app.db.postgres import Base
+from app.db.postgres import Base, engine
 
 # Import models so SQLAlchemy registers them before create_all
 import app.models  # noqa: F401

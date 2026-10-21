@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101827">
+    <title>Gather — Event bookings</title>
+    <link rel="stylesheet" href="src/css/style.css">
+    <script src="src/js/app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#" aria-label="Gather home"><span class="brand-mark">G</span> gather</a>
+      <div class="api-indicator"><span id="apiLight" class="status-light"></span><span id="apiStatus">Connecting to API…</span></div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">Make a day of it</p>
+        <h1>Find your <span>next experience.</span></h1>
+        <p class="hero-copy">Discover local events, choose your seats, and book in a few clicks.</p>
+        <form id="searchForm" class="search-bar">
+          <label class="visually-hidden" for="searchInput">Search events</label>
+          <input id="searchInput" name="search" type="search" placeholder="Search events">
+          <label class="visually-hidden" for="cityInput">Filter by city</label>
+          <input id="cityInput" name="city" type="search" placeholder="City">
+          <button class="button button-primary" type="submit">Find events</button>
+        </form>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section class="content-section" aria-labelledby="eventsHeading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">The good stuff</p>
+            <h2 id="eventsHeading">Explore events</h2>
+          </div>
+          <button id="refreshEvents" class="button button-quiet" type="button">Refresh</button>
+        </div>
+        <div id="eventsGrid" class="events-grid">
+          <p class="muted">Loading events…</p>
+        </div>
+      </section>
+
+      <section id="eventDetails" class="content-section details-section" aria-labelledby="detailsHeading" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Your evening, your way</p>
+            <h2 id="detailsHeading">Choose a session</h2>
+          </div>
+          <button id="closeDetails" class="button button-quiet" type="button">Close</button>
+        </div>
+        <div id="selectedEvent" class="selected-event"></div>
+        <div id="schedules" class="schedule-list"></div>
+        <div id="seatPicker" class="seat-picker" hidden>
+          <div class="seat-heading">
+            <div>
+              <h3>Pick your seats</h3>
+              <p class="muted">Choose available seats for this session.</p>
+            </div>
+            <div class="seat-legend"><span></span> Available <span class="legend-booked"></span> Unavailable</div>
+          </div>
+          <div id="seatsGrid" class="seats-grid"></div>
+          <div class="checkout-bar">
+            <p id="selectionSummary" class="muted">No seats selected</p>
+            <label class="payment-choice" for="paymentOutcome">
+              Test payment
+              <select id="paymentOutcome">
+                <option value="success">Success</option>
+                <option value="failure">Failure</option>
+              </select>
+            </label>
+            <button id="bookButton" class="button button-primary" type="button" disabled>Book selected seats</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="account-layout">
+        <section class="account-card" aria-labelledby="accountHeading">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Your account</p>
+              <h2 id="accountHeading">Sign in to book</h2>
+            </div>
+          </div>
+          <p id="accountMessage" class="muted">Sign in or create an account to reserve seats.</p>
+          <form id="authForm" class="auth-form">
+            <label id="nameField" hidden>
+              Name
+              <input id="nameInput" name="name" autocomplete="name">
+            </label>
+            <label>
+              Email
+              <input id="emailInput" name="email" type="email" autocomplete="email" required>
+            </label>
+            <label>
+              Password
+              <input id="passwordInput" name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <div class="auth-actions">
+              <button id="authSubmit" class="button button-primary" type="submit">Sign in</button>
+              <button id="toggleAuth" class="button button-quiet" type="button">Create account</button>
+              <button id="signOut" class="button button-quiet" type="button" hidden>Sign out</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="account-card history-card" aria-labelledby="historyHeading">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">A little something to look forward to</p>
+              <h2 id="historyHeading">Your bookings</h2>
+            </div>
+            <button id="refreshBookings" class="button button-quiet" type="button" hidden>Refresh</button>
+          </div>
+          <div id="bookingsList" class="bookings-list"><p class="muted">Sign in to see your bookings.</p></div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <span>Gather · Multi-event booking demo</span>
+      <span>Payments are simulated. No card details are collected.</span>
+    </footer>
+  </body>
+</html>

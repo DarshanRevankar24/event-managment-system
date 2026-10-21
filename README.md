@@ -315,7 +315,18 @@ These URLs will work once the FastAPI application and its routes have been imple
 
 For an initial health-check endpoint, consider `GET /health`. It should report application status and, if desired, database connectivity without exposing credentials or sensitive system information.
 
-The frontend can initially be opened as a static page. As the project grows, use a local development server and configure the API base URL in one place. Configure CORS in FastAPI to allow only the frontend origins needed during development.
+### Run the frontend
+
+Start the API first, then open a second PowerShell terminal at the repository root:
+
+```powershell
+cd frontend
+python -m http.server 5500
+```
+
+Open `http://127.0.0.1:5500` in your browser. The frontend calls the API at `http://127.0.0.1:8000`; change `API_BASE_URL` in `frontend/src/js/app.js` if you run the API on another address. The page supports event search, registration and login, schedule/seat selection, booking history, and simulated payment success or failure. MongoDB is not needed for these flows.
+
+The current `GET /health` checks PostgreSQL, which is required by the API. MongoDB is optional and is not checked, so the health endpoint remains usable before MongoDB is installed or configured.
 
 ## Core Booking Workflow
 

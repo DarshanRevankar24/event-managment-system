@@ -59,7 +59,15 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
-    role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.user, nullable=False)
+    role: Mapped[UserRole] = mapped_column(
+        Enum(
+            UserRole,
+            name="user_role",
+            values_callable=lambda roles: [role.value for role in roles],
+        ),
+        default=UserRole.user,
+        nullable=False,
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -154,13 +162,25 @@ class EventSeat(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     schedule_id: Mapped[int] = mapped_column(ForeignKey("event_schedules.id", ondelete="CASCADE"), nullable=False)
     seat_id: Mapped[int] = mapped_column(ForeignKey("seats.id", ondelete="CASCADE"), nullable=False)
-    status: Mapped[SeatStatus] = mapped_column(Enum(SeatStatus), default=SeatStatus.available, nullable=False)
+    status: Mapped[SeatStatus] = mapped_column(
+        Enum(
+            SeatStatus,
+            name="seat_status",
+            values_callable=lambda statuses: [status.value for status in statuses],
+        ),
+        default=SeatStatus.available,
+        nullable=False,
+    )
     price: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
 
     __table_args__ = (UniqueConstraint("schedule_id", "seat_id"),)
 
     schedule: Mapped["EventSchedule"] = relationship("EventSchedule", back_populates="event_seats")
     seat: Mapped["Seat"] = relationship("Seat", back_populates="event_seats")
+    booking_items: Mapped[list["BookingItem"]] = relationship(
+        "BookingItem",
+        back_populates="event_seat",
+    )
 
 
 class Booking(Base):
@@ -168,7 +188,15 @@ class Booking(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
-    status: Mapped[BookingStatus] = mapped_column(Enum(BookingStatus), default=BookingStatus.pending, nullable=False)
+    status: Mapped[BookingStatus] = mapped_column(
+        Enum(
+            BookingStatus,
+            name="booking_status",
+            values_callable=lambda statuses: [status.value for status in statuses],
+        ),
+        default=BookingStatus.pending,
+        nullable=False,
+    )
     total_amount: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
     booking_ref: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -189,6 +217,10 @@ class BookingItem(Base):
 
     booking: Mapped["Booking"] = relationship("Booking", back_populates="items")
     schedule: Mapped["EventSchedule"] = relationship("EventSchedule", back_populates="booking_items")
+    event_seat: Mapped["EventSeat"] = relationship(
+        "EventSeat",
+        back_populates="booking_items",
+    )
 
 
 class Payment(Base):
@@ -197,7 +229,15 @@ class Payment(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"), nullable=False)
     amount: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
-    status: Mapped[PaymentStatus] = mapped_column(Enum(PaymentStatus), default=PaymentStatus.pending, nullable=False)
+    status: Mapped[PaymentStatus] = mapped_column(
+        Enum(
+            PaymentStatus,
+            name="payment_status",
+            values_callable=lambda statuses: [status.value for status in statuses],
+        ),
+        default=PaymentStatus.pending,
+        nullable=False,
+    )
     method: Mapped[str | None] = mapped_column(String(50))   # e.g. "card", "upi", "simulated"
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

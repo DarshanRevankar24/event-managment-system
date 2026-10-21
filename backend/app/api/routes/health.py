@@ -1,7 +1,6 @@
 from fastapi import APIRouter
 
 from app.db.postgres import check_postgres
-from app.db.mongodb import check_mongo
 
 router = APIRouter()
 
@@ -9,16 +8,13 @@ router = APIRouter()
 @router.get("/health")
 def health_check():
     """
-    Returns the status of the API and its database connections.
-    Use this to verify everything is wired up correctly.
+    Reports API readiness using the required PostgreSQL connection.
+    MongoDB is optional and is not checked.
     """
-    pg_ok = check_postgres()
-    mongo_ok = check_mongo()
-
-    status = "ok" if (pg_ok and mongo_ok) else "degraded"
+    postgres_ok = check_postgres()
 
     return {
-        "status": status,
-        "postgres": "connected" if pg_ok else "unreachable",
-        "mongodb": "connected" if mongo_ok else "unreachable",
+        "status": "ok" if postgres_ok else "degraded",
+        "postgres": "connected" if postgres_ok else "unreachable",
+        "mongodb": "optional (not checked)",
     }

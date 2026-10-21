@@ -1,4 +1,4 @@
-import random
+import secrets
 import string
 from datetime import datetime
 from typing import Optional
@@ -6,12 +6,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.db.postgres import get_db
 from app.models import (
     Booking, BookingItem, BookingStatus,
-    EventSeat, SeatStatus, Payment, PaymentStatus, User,
+    EventSeat, Seat, SeatStatus, Payment, PaymentStatus, User,
 )
 from app.api.routes.auth import get_current_user
 
@@ -25,7 +25,7 @@ router = APIRouter()
 def _generate_ref(length: int = 10) -> str:
     """Generate a short unique booking reference like BK-A3X9PQ2."""
     chars = string.ascii_uppercase + string.digits
-    return "BK-" + "".join(random.choices(chars, k=length))
+    return "BK-" + "".join(secrets.choice(chars) for _ in range(length))
 
 
 # ---------------------------------------------------------------------------
@@ -68,11 +68,18 @@ class PaymentRequest(BaseModel):
 @router.get("/schedules/{schedule_id}/seats")
 def list_schedule_seats(schedule_id: int, db: Session = Depends(get_db)):
     """View available seats for a specific schedule."""
-    seats = db.query(EventSeat).filter(EventSeat.schedule_id == schedule_id).all()
+    seats = (
+        db.query(EventSeat)
+        .options(joinedload(EventSeat.seat).joinedload(Seat.section))
+        .filter(EventSeat.schedule_id == schedule_id)
+        .all()
+    )
     return [
         {
             "id": s.id,
             "seat_id": s.seat_id,
+            "seat_number": s.seat.seat_number,
+            "section_name": s.seat.section.name,
             "status": s.status,
             "price": float(s.price),
         }
@@ -94,6 +101,8 @@ def create_booking(
     """
     if not body.event_seat_ids:
         raise HTTPException(status_code=400, detail="No seats provided")
+    if len(set(body.event_seat_ids)) != len(body.event_seat_ids):
+        raise HTTPException(status_code=400, detail="Duplicate seats provided")
 
     # Lock the target rows in a single query to prevent concurrent claims
     seats = (
@@ -161,7 +170,9 @@ def get_booking(
     current_user: User = Depends(get_current_user),
 ):
     """Get a booking by ID. Users can only see their own bookings."""
-    booking = db.get(Booking, booking_id)
+    booking = db.execute(
+        select(Booking).where(Booking.id == booking_id).with_for_update()
+    ).scalar_one_or_none()
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
     if booking.user_id != current_user.id and current_user.role.value != "admin":
