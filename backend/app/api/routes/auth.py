@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -71,14 +71,20 @@ def get_current_user(
 
 
 def require_organizer(current_user: User = Depends(get_current_user)) -> User:
-    if current_user.role not in (UserRole.organizer, UserRole.admin):
-        raise HTTPException(status_code=403, detail="Organizer role required")
+    if current_user.role not in (UserRole.organizer, UserRole.venue_owner, UserRole.admin):
+        raise HTTPException(status_code=403, detail="Venue owner role required")
     return current_user
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != UserRole.admin:
         raise HTTPException(status_code=403, detail="Admin role required")
+    return current_user
+
+
+def require_customer(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != UserRole.user:
+        raise HTTPException(status_code=403, detail="Customer account required")
     return current_user
 
 
@@ -92,6 +98,9 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
+    role: UserRole = UserRole.user
+    phone: str | None = Field(default=None, max_length=30)
+    business_name: str | None = Field(default=None, max_length=200)
 
     @field_validator("name")
     @classmethod
@@ -108,12 +117,39 @@ class RegisterRequest(BaseModel):
             raise ValueError("Password must be at most 72 UTF-8 bytes")
         return value
 
+    @field_validator("role")
+    @classmethod
+    def restrict_self_registration_roles(cls, value: UserRole) -> UserRole:
+        if value not in (UserRole.user, UserRole.venue_owner):
+            raise ValueError("Choose customer or venue owner")
+        return value
+
+    @field_validator("business_name")
+    @classmethod
+    def normalize_business_name(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value else None
+        return normalized or None
+
+    @field_validator("phone")
+    @classmethod
+    def normalize_phone(cls, value: str | None) -> str | None:
+        normalized = value.strip() if value else None
+        return normalized or None
+
+    @model_validator(mode="after")
+    def require_owner_business_name(self) -> "RegisterRequest":
+        if self.role == UserRole.venue_owner and not self.business_name:
+            raise ValueError("Business or owner name is required for venue-owner accounts")
+        return self
+
 
 class UserOut(BaseModel):
     id: int
     name: str
     email: str
     role: UserRole
+    phone: str | None
+    business_name: str | None
     is_active: bool
     created_at: datetime
 
@@ -141,7 +177,9 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         name=body.name,
         email=body.email,
         hashed_password=hash_password(body.password),
-        role=UserRole.user,
+        role=body.role,
+        phone=body.phone,
+        business_name=body.business_name,
     )
     db.add(user)
     try:

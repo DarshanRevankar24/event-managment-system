@@ -113,11 +113,20 @@ def api(monkeypatch, tmp_path):
 
 
 def test_list_schedule_seats_reads_database_enum(api):
-    response = api["client"].get(f"/api/schedules/{api['schedule_id']}/seats")
+    response = api["client"].get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers={"Authorization": f"Bearer {api['token']}"},
+    )
 
     assert response.status_code == 200
     assert response.json()[0]["status"] == "AVAILABLE"
     assert response.json()[0]["seat_number"] == "A1"
+
+
+def test_marketplace_requires_authentication(api):
+    response = api["client"].get("/api/events")
+
+    assert response.status_code == 401
 
 
 def test_booking_and_successful_payment_confirm_seats(api):
@@ -144,7 +153,10 @@ def test_booking_and_successful_payment_confirm_seats(api):
 
     assert payment_response.status_code == 200
     assert payment_response.json()["status"] == "CONFIRMED"
-    seats_response = client.get(f"/api/schedules/{api['schedule_id']}/seats")
+    seats_response = client.get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers=headers,
+    )
     assert seats_response.json()[0]["status"] == "BOOKED"
 
 
@@ -166,7 +178,10 @@ def test_booking_failure_releases_seats(api):
 
     assert payment_response.status_code == 200
     assert payment_response.json()["status"] == "FAILED"
-    seats_response = client.get(f"/api/schedules/{api['schedule_id']}/seats")
+    seats_response = client.get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers=headers,
+    )
     assert seats_response.json()[0]["status"] == "AVAILABLE"
 
 
@@ -238,7 +253,10 @@ def test_expired_pending_booking_releases_held_seat(api):
     database.commit()
     database.close()
 
-    seats_response = client.get(f"/api/schedules/{api['schedule_id']}/seats")
+    seats_response = client.get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers=headers,
+    )
     booking = client.get(
         f"/api/bookings/{booking_id}",
         headers=headers,
@@ -302,6 +320,276 @@ def test_registration_rejects_short_password(api):
     assert response.status_code == 422
 
 
+def test_venue_owner_can_register_and_create_a_venue(api):
+    client = api["client"]
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Owner Person",
+            "email": "owner@example.com",
+            "password": "owner-safe-password",
+            "role": "venue_owner",
+            "business_name": "Gather Hall",
+            "phone": "+1 555 0100",
+        },
+    )
+    login = client.post(
+        "/api/auth/login",
+        data={"username": "owner@example.com", "password": "owner-safe-password"},
+    )
+    owner_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    venue_response = client.post(
+        "/api/organizer/venues",
+        headers=owner_headers,
+        json={
+            "name": "Gather Hall",
+            "venue_type": "concert_hall",
+            "address": "42 Music Lane",
+            "city": "Pune",
+            "capacity": 6,
+            "layout_description": "Balcony over an open floor.",
+            "sections": [
+                {
+                    "name": "Balcony",
+                    "capacity": 2,
+                    "inventory_mode": "assigned",
+                    "seats_per_row": 2,
+                    "row_prefix": "B",
+                },
+                {
+                    "name": "Floor",
+                    "capacity": 4,
+                    "inventory_mode": "general",
+                },
+            ],
+        },
+    )
+
+    assert registration.status_code == 201
+    assert registration.json()["role"] == "venue_owner"
+    assert registration.json()["business_name"] == "Gather Hall"
+    assert venue_response.status_code == 201
+    assert venue_response.json()["capacity"] == 6
+    assert venue_response.json()["venue_type"] == "concert_hall"
+    owner_venues = client.get("/api/organizer/venues/me", headers=owner_headers)
+    assert [venue["id"] for venue in owner_venues.json()] == [venue_response.json()["id"]]
+    invalid_capacity = client.post(
+        "/api/organizer/venues",
+        headers=owner_headers,
+        json={
+            "name": "Invalid Hall",
+            "venue_type": "theater",
+            "address": "1 Invalid Road",
+            "city": "Pune",
+            "capacity": 7,
+            "sections": [
+                {"name": "Balcony", "capacity": 2, "inventory_mode": "assigned"},
+                {"name": "Floor", "capacity": 4, "inventory_mode": "general"},
+            ],
+        },
+    )
+    assert invalid_capacity.status_code == 422
+
+
+def test_venue_owner_can_create_event_and_capacity_limited_ticket_tiers(api):
+    from app.api.routes import bookings
+    from app.models import EventTicketType
+
+    monkeypatch_db = api["session_factory"]()
+    owner = User(
+        name="Ticketing Owner",
+        email="ticket-owner@example.com",
+        hashed_password="unused",
+        role=UserRole.venue_owner,
+        business_name="Ticket Hall",
+    )
+    monkeypatch_db.add(owner)
+    monkeypatch_db.flush()
+    venue = Venue(
+        name="Ticket Hall",
+        city="Pune",
+        address="1 Venue Road",
+        capacity=4,
+        venue_type="theater",
+        owner_user_id=owner.id,
+    )
+    monkeypatch_db.add(venue)
+    monkeypatch_db.flush()
+    section = VenueSection(
+        venue_id=venue.id,
+        name="Stalls",
+        total_seats=4,
+        inventory_mode="general",
+    )
+    category = monkeypatch_db.query(EventCategory).first()
+    monkeypatch_db.add(section)
+    monkeypatch_db.commit()
+    owner_id = owner.id
+    venue_id = venue.id
+    category_id = category.id
+    monkeypatch_db.close()
+    owner_headers = {
+        "Authorization": f"Bearer {create_access_token({'sub': str(owner_id)})}"
+    }
+    client = api["client"]
+
+    event_response = client.post(
+        "/api/organizer/events",
+        headers=owner_headers,
+        json={
+            "title": "Ticket Hall Live",
+            "category_id": category_id,
+            "venue_id": venue_id,
+        },
+    )
+    schedule_response = client.post(
+        f"/api/organizer/events/{event_response.json()['id']}/schedules",
+        headers=owner_headers,
+        json={
+            "start_time": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat(),
+            "base_price": 250,
+            "ticket_types": [
+                {"name": "Early bird", "price": 200, "quantity": 2},
+                {"name": "Standard", "price": 350, "quantity": 2},
+            ],
+        },
+    )
+
+    assert event_response.status_code == 201
+    assert schedule_response.status_code == 201
+    schedule_id = schedule_response.json()["id"]
+    customer_headers = {"Authorization": f"Bearer {api['token']}"}
+    ticket_response = client.get(
+        f"/api/schedules/{schedule_id}/tickets",
+        headers=customer_headers,
+    )
+    early_ticket = next(ticket for ticket in ticket_response.json() if ticket["name"] == "Early bird")
+    booking_response = client.post(
+        "/api/bookings",
+        headers=customer_headers,
+        json={"ticket_type_quantities": [{"ticket_type_id": early_ticket["id"], "quantity": 2}]},
+    )
+
+    assert ticket_response.status_code == 200
+    assert early_ticket["available_count"] == 2
+    assert booking_response.status_code == 201
+    assert booking_response.json()["total_amount"] == 400
+    item = booking_response.json()["items"][0]
+    assert item["ticket_type_id"] == early_ticket["id"]
+    assert item["quantity"] == 2
+    sold_out = client.post(
+        "/api/bookings",
+        headers=customer_headers,
+        json={"ticket_type_quantities": [{"ticket_type_id": early_ticket["id"], "quantity": 1}]},
+    )
+    assert sold_out.status_code == 409
+    payment = client.post(
+        f"/api/bookings/{booking_response.json()['id']}/payment",
+        headers=customer_headers,
+        json={"method": "simulated"},
+    )
+    assert payment.status_code == 200
+    updated_tiers = client.get(
+        f"/api/schedules/{schedule_id}/tickets",
+        headers=customer_headers,
+    ).json()
+    sold_early = next(ticket for ticket in updated_tiers if ticket["id"] == early_ticket["id"])
+    assert sold_early["sold_count"] == 2
+    assert sold_early["available_count"] == 0
+
+    owner_inventory = client.get(
+        f"/api/organizer/schedules/{schedule_id}/inventory",
+        headers=owner_headers,
+    )
+    assert owner_inventory.status_code == 200
+    assert owner_inventory.json()["ticket_types"][0]["sold"] == 2
+
+    standard_ticket = next(ticket for ticket in updated_tiers if ticket["name"] == "Standard")
+    failed_booking = client.post(
+        "/api/bookings",
+        headers=customer_headers,
+        json={"ticket_type_quantities": [{"ticket_type_id": standard_ticket["id"], "quantity": 1}]},
+    ).json()
+    failed_payment = client.post(
+        f"/api/bookings/{failed_booking['id']}/payment",
+        headers=customer_headers,
+        json={"method": "simulated", "force_fail": True},
+    )
+    assert failed_payment.status_code == 200
+    assert failed_payment.json()["status"] == "FAILED"
+    available_after_failure = client.get(
+        f"/api/schedules/{schedule_id}/tickets",
+        headers=customer_headers,
+    ).json()
+    standard_after_failure = next(ticket for ticket in available_after_failure if ticket["id"] == standard_ticket["id"])
+    assert standard_after_failure["reserved_count"] == 0
+    assert standard_after_failure["available_count"] == 2
+
+    expired_booking = client.post(
+        "/api/bookings",
+        headers=customer_headers,
+        json={"ticket_type_quantities": [{"ticket_type_id": standard_ticket["id"], "quantity": 1}]},
+    ).json()
+    database = api["session_factory"]()
+    database.query(Booking).filter(Booking.id == expired_booking["id"]).update(
+        {Booking.created_at: datetime.now(timezone.utc) - timedelta(hours=1)}
+    )
+    database.commit()
+    database.close()
+    expired_tiers = client.get(
+        f"/api/schedules/{schedule_id}/tickets",
+        headers=customer_headers,
+    ).json()
+    standard_after_expiry = next(ticket for ticket in expired_tiers if ticket["id"] == standard_ticket["id"])
+    booking_after_expiry = client.get(
+        f"/api/bookings/{expired_booking['id']}",
+        headers=customer_headers,
+    )
+    assert standard_after_expiry["reserved_count"] == 0
+    assert standard_after_expiry["available_count"] == 2
+    assert booking_after_expiry.json()["status"] == "FAILED"
+
+
+def test_customer_cannot_manage_venues_or_other_owners_events(api):
+    client = api["client"]
+    customer_headers = {"Authorization": "Bearer " + api["token"]}
+    denied_venue = client.post(
+        "/api/organizer/venues",
+        headers=customer_headers,
+        json={
+            "name": "Customer Venue",
+            "venue_type": "theater",
+            "address": "1 Customer Road",
+            "city": "Pune",
+            "capacity": 1,
+            "sections": [{"name": "Floor", "capacity": 1, "inventory_mode": "general"}],
+        },
+    )
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Second Owner",
+            "email": "second-owner@example.com",
+            "password": "owner-safe-password",
+            "role": "venue_owner",
+            "business_name": "Second Owner Venue",
+        },
+    )
+    owner_token = create_access_token({"sub": str(registration.json()["id"])})
+    denied_event = client.post(
+        "/api/organizer/events",
+        headers={"Authorization": "Bearer " + owner_token},
+        json={
+            "title": "Unauthorized Event",
+            "category_id": 1,
+            "venue_id": 1,
+        },
+    )
+
+    assert denied_venue.status_code == 403
+    assert denied_event.status_code == 403
+
+
 def test_organizer_schedule_creates_bookable_inventory(api):
     response = api["client"].post(
         f"/api/organizer/events/{api['event_id']}/schedules",
@@ -314,7 +602,10 @@ def test_organizer_schedule_creates_bookable_inventory(api):
 
     assert response.status_code == 201
     schedule_id = response.json()["id"]
-    seats = api["client"].get(f"/api/schedules/{schedule_id}/seats")
+    seats = api["client"].get(
+        f"/api/schedules/{schedule_id}/seats",
+        headers={"Authorization": f"Bearer {api['organizer_token']}"},
+    )
     assert seats.status_code == 200
     assert len(seats.json()) == 1
     assert seats.json()[0]["seat_number"] == "A1"
@@ -356,7 +647,10 @@ def test_organizer_can_update_and_read_event_metadata(api, monkeypatch):
         json={"metadata": {"language": "English", "age_guidance": "All ages"}},
         headers=headers,
     )
-    read_response = api["client"].get(f"/api/events/{api['event_id']}/metadata")
+    read_response = api["client"].get(
+        f"/api/events/{api['event_id']}/metadata",
+        headers=headers,
+    )
 
     assert update_response.status_code == 200
     assert read_response.status_code == 200
@@ -388,8 +682,9 @@ def test_event_metadata_requires_organizer_ownership(api):
 
 def test_public_catalog_and_organizer_event_routes(api):
     client = api["client"]
-    categories = client.get("/api/categories")
-    venues = client.get("/api/venues")
+    headers = {"Authorization": f"Bearer {api['organizer_token']}"}
+    categories = client.get("/api/categories", headers=headers)
+    venues = client.get("/api/venues", headers=headers)
     events = client.get(
         "/api/organizer/events/me",
         headers={"Authorization": f"Bearer {api['organizer_token']}"},
@@ -410,9 +705,10 @@ def test_inactive_events_do_not_expose_schedules_or_inventory(api):
     database.commit()
     database.close()
 
-    event_response = api["client"].get(f"/api/events/{api['event_id']}")
-    schedules_response = api["client"].get(f"/api/events/{api['event_id']}/schedules")
-    seats_response = api["client"].get(f"/api/schedules/{api['schedule_id']}/seats")
+    headers = {"Authorization": f"Bearer {api['token']}"}
+    event_response = api["client"].get(f"/api/events/{api['event_id']}", headers=headers)
+    schedules_response = api["client"].get(f"/api/events/{api['event_id']}/schedules", headers=headers)
+    seats_response = api["client"].get(f"/api/schedules/{api['schedule_id']}/seats", headers=headers)
 
     assert event_response.status_code == 404
     assert schedules_response.status_code == 404

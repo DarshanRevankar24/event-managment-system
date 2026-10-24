@@ -4,22 +4,25 @@
 
 - **Guest:** searches public events, views schedules, and checks seat availability.
 - **Customer:** registers, signs in, books seats, simulates payment, and views personal bookings.
-- **Organizer:** creates events and schedules, manages event metadata, and views their own events.
+- **Venue owner:** registers venue profiles and layouts, publishes events and schedules, configures ticket prices/caps, manages event metadata, and views sales/inventory.
 - **Administrator:** has organizer permissions across events and can inspect all organizer events.
 
 ## Functional requirements
 
-1. Public event discovery supports title/description search, city, category, and pagination.
-2. Public event details expose schedules, venue seat inventory, prices, and optional MongoDB metadata.
-3. Registration creates customer accounts only; role assignment is restricted to trusted database administration.
-4. Authenticated customers can reserve up to ten available seats for one booking.
-5. A seat can be claimed by at most one active booking. Claiming seats and creating booking rows is transactional. Unpaid holds expire after the configured `BOOKING_HOLD_MINUTES` timeout and are released on inventory access or a later booking attempt.
+1. The frontend requires sign-in/signup before showing the customer marketplace or owner dashboard.
+2. Signup allows a customer or venue-owner account; clients cannot self-register as organizers/admins.
+3. Authenticated event discovery supports title/description search, city, category, and pagination.
+4. Event details show schedule, venue type/location/capacity/layout, assigned seats, priced general-admission tiers, and optional MongoDB metadata.
+5. Venue owners register venue profiles with section capacity and either generated assigned seats or general admission inventory.
+6. Owners can publish schedules with section-level assigned seat prices and multiple named general-admission price/capacity tiers.
+7. Customers can reserve up to ten available seats/tickets from one schedule in a booking.
+8. A seat or general-admission unit can be reserved by at most one active booking. Inventory claims and booking rows are transactional. Unpaid holds expire after the configured `BOOKING_HOLD_MINUTES` timeout and are released on inventory access or a later booking attempt.
 6. Payment is simulated only. Success confirms the booking; failure releases its seats. Card details are never collected.
-7. Customers can inspect only their own bookings; organizers can create events and schedules only for their own events.
-8. Creating a schedule creates inventory rows for the venue's existing seats.
-9. Organizers can store up to 16 KB of flexible metadata per event in MongoDB.
-10. Booking and simulated-payment audit events are written to MongoDB without making PostgreSQL booking outcomes depend on MongoDB availability.
-11. Health reports PostgreSQL readiness and MongoDB connectivity separately; MongoDB failure does not make the core API unready.
+9. Customers can inspect only their own bookings; venue owners can manage only their own venues/events.
+10. Creating a schedule copies assigned seat inventory from venue sections and validates ticket tier totals against general-section capacity.
+11. Owners can store up to 16 KB of flexible metadata per event in MongoDB.
+12. Booking and simulated-payment audit events are written to MongoDB without making PostgreSQL booking outcomes depend on MongoDB availability.
+13. Health reports PostgreSQL readiness and MongoDB connectivity separately; MongoDB failure does not make the core API unready.
 
 ## Non-functional requirements
 
@@ -32,4 +35,4 @@
 
 ## Out of scope for this milestone
 
-Real payment processing, cancellations/refunds, waitlists, coupons, reviews, and organizer analytics are future extensions listed in the project README.
+Real payment processing, cancellation/refunds, waitlists, coupons, reviews, venue verification, and organizer analytics are future extensions listed in the project README.

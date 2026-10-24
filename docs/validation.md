@@ -11,6 +11,9 @@ Validation was run locally against the project's isolated SQLite API-test databa
 | Inactive event access | Event details, schedules, and seat inventory returned HTTP 404 |
 | Registration, password hashing, login, and `/api/auth/me` | Passed |
 | Organizer-created schedule inventory | Venue seats appeared at the configured price |
+| Venue-owner signup and venue ownership | Owner-only venue was created with assigned and general-admission sections |
+| General-admission ticket tiers | Tier prices/capacity enforced; successful checkout updated sold/available totals |
+| Customer/owner access control | Role-specific APIs and owner inventory endpoints exercised |
 | MongoDB metadata ownership and size validation | Passed with a mocked collection |
 | Frontend JavaScript syntax | `node --check` passed |
 | Browser smoke check | API connected; seeded event rendered; event schedule opened and ten seat buttons rendered |

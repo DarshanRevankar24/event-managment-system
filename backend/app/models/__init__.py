@@ -1,7 +1,7 @@
 from app.models.models import (
     User, UserRole,
     EventCategory, Venue, VenueSection, Seat,
-    Event, EventSchedule, EventSeat, SeatStatus,
+    Event, EventSchedule, EventSeat, EventTicketType, SeatStatus,
     Booking, BookingItem, BookingStatus,
     Payment, PaymentStatus,
 )
@@ -9,7 +9,7 @@ from app.models.models import (
 __all__ = [
     "User", "UserRole",
     "EventCategory", "Venue", "VenueSection", "Seat",
-    "Event", "EventSchedule", "EventSeat", "SeatStatus",
+    "Event", "EventSchedule", "EventSeat", "EventTicketType", "SeatStatus",
     "Booking", "BookingItem", "BookingStatus",
     "Payment", "PaymentStatus",
 ]

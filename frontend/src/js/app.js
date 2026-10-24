@@ -9,12 +9,21 @@ const state = {
   selectedScheduleId: null,
   availableSeats: [],
   selectedSeatIds: new Set(),
+  availableTickets: [],
+  selectedTicketQuantities: new Map(),
 };
 
 const elements = {
   apiLight: document.querySelector("#apiLight"),
   apiStatus: document.querySelector("#apiStatus"),
-  notice: document.querySelector("#notice"),
+  notice: document.querySelector("#appNotice"),
+  gateNotice: document.querySelector("#notice"),
+  authGate: document.querySelector("#authGate"),
+  authGateHeading: document.querySelector("#authGateHeading"),
+  appMain: document.querySelector("#appMain"),
+  appFooter: document.querySelector("#appFooter"),
+  userHeader: document.querySelector("#userHeader"),
+  userIdentity: document.querySelector("#userIdentity"),
   searchForm: document.querySelector("#searchForm"),
   searchInput: document.querySelector("#searchInput"),
   cityInput: document.querySelector("#cityInput"),
@@ -29,14 +38,19 @@ const elements = {
   closeDetails: document.querySelector("#closeDetails"),
   seatPicker: document.querySelector("#seatPicker"),
   seatsGrid: document.querySelector("#seatsGrid"),
+  ticketTiers: document.querySelector("#ticketTiers"),
   selectionSummary: document.querySelector("#selectionSummary"),
   paymentOutcome: document.querySelector("#paymentOutcome"),
   bookButton: document.querySelector("#bookButton"),
-  accountHeading: document.querySelector("#accountHeading"),
-  accountMessage: document.querySelector("#accountMessage"),
   authForm: document.querySelector("#authForm"),
   nameField: document.querySelector("#nameField"),
   nameInput: document.querySelector("#nameInput"),
+  roleField: document.querySelector("#roleField"),
+  accountRole: document.querySelector("#accountRole"),
+  businessNameField: document.querySelector("#businessNameField"),
+  businessNameInput: document.querySelector("#businessNameInput"),
+  phoneField: document.querySelector("#phoneField"),
+  phoneInput: document.querySelector("#phoneInput"),
   emailInput: document.querySelector("#emailInput"),
   passwordInput: document.querySelector("#passwordInput"),
   authSubmit: document.querySelector("#authSubmit"),
@@ -58,6 +72,19 @@ const elements = {
   metadataForm: document.querySelector("#metadataForm"),
   metadataEvent: document.querySelector("#metadataEvent"),
   eventMetadata: document.querySelector("#eventMetadata"),
+  venueForm: document.querySelector("#venueForm"),
+  venueName: document.querySelector("#venueName"),
+  venueType: document.querySelector("#venueType"),
+  venueAddress: document.querySelector("#venueAddress"),
+  venueCity: document.querySelector("#venueCity"),
+  venueLayout: document.querySelector("#venueLayout"),
+  venueSections: document.querySelector("#venueSections"),
+  venueCapacitySummary: document.querySelector("#venueCapacitySummary"),
+  ownerVenueList: document.querySelector("#ownerVenueList"),
+  sectionPrices: document.querySelector("#sectionPrices"),
+  ticketTypes: document.querySelector("#ticketTypes"),
+  inventorySchedule: document.querySelector("#inventorySchedule"),
+  inventorySummary: document.querySelector("#inventorySummary"),
 };
 
 async function api(path, options = {}) {
@@ -93,9 +120,10 @@ function escapeHtml(value) {
 }
 
 function showNotice(message, kind = "info") {
-  elements.notice.textContent = message;
-  elements.notice.className = `notice notice-${kind}`;
-  elements.notice.hidden = false;
+  const notice = elements.authGate.hidden ? elements.notice : elements.gateNotice;
+  notice.textContent = message;
+  notice.className = `notice notice-${kind}`;
+  notice.hidden = false;
 }
 
 function setApiStatus(connected) {
@@ -126,7 +154,7 @@ async function loadEvents() {
   }
 
   try {
-    const events = await api(`/api/events?${params}`, { auth: false });
+    const events = await api(`/api/events?${params}`);
     if (events.length === 0) {
       elements.eventsGrid.innerHTML = '<p class="muted">No events found. Try a different search.</p>';
       return;
@@ -152,11 +180,12 @@ async function loadEvents() {
 
 async function openEvent(eventId) {
   try {
-    const event = await api(`/api/events/${eventId}`, { auth: false });
-    const schedules = await api(`/api/events/${eventId}/schedules`, { auth: false });
+    const event = await api(`/api/events/${eventId}`);
+    const schedules = await api(`/api/events/${eventId}/schedules`);
+    const venue = await api(`/api/venues/${event.venue_id}`);
     let metadata = {};
     try {
-      metadata = (await api(`/api/events/${eventId}/metadata`, { auth: false })).metadata;
+      metadata = (await api(`/api/events/${eventId}/metadata`)).metadata;
     } catch (error) {
       showNotice(`Event details loaded, but metadata is unavailable: ${error.message}`, "error");
     }
@@ -166,7 +195,12 @@ async function openEvent(eventId) {
     elements.detailsHeading.textContent = event.title;
     elements.selectedEvent.innerHTML = `
       <p>${escapeHtml(event.description || "Choose a session and make it a day to remember.")}</p>
-      <span class="event-meta">Event #${Number(event.id)} · Category #${Number(event.category_id)} · Venue #${Number(event.venue_id)}</span>
+      <span class="event-meta">${escapeHtml(venue.name)} · ${escapeHtml(venue.city)} · ${escapeHtml(venue.venue_type.replaceAll("_", " "))} · Capacity ${Number(venue.capacity)}</span>
+      <p>${escapeHtml(venue.address || "")}</p>
+      <p>${escapeHtml(venue.layout_description || "")}</p>
+      <div class="venue-sections">${venue.sections.map((section) =>
+        `<span>${escapeHtml(section.name)} · ${Number(section.capacity)} ${section.inventory_mode === "assigned" ? "seats" : "general admission tickets"}</span>`
+      ).join("")}</div>
     `;
     const metadataEntries = Object.entries(metadata);
     elements.eventMetadataDisplay.innerHTML = metadataEntries.length
@@ -198,8 +232,16 @@ async function openEvent(eventId) {
 async function openSchedule(scheduleId) {
   state.selectedScheduleId = scheduleId;
   state.selectedSeatIds.clear();
+  state.selectedTicketQuantities.clear();
   try {
-    state.availableSeats = await api(`/api/schedules/${scheduleId}/seats`, { auth: false });
+    const [seats, tickets] = await Promise.all([
+      api(`/api/schedules/${scheduleId}/seats`),
+      api(`/api/schedules/${scheduleId}/tickets`),
+    ]);
+    state.availableSeats = seats;
+    state.availableTickets = tickets;
+    elements.seatsGrid.hidden = seats.length === 0;
+    elements.ticketTiers.hidden = tickets.length === 0;
     renderSeats();
     elements.seatPicker.hidden = false;
   } catch (error) {
@@ -219,37 +261,54 @@ function renderSeats() {
       </button>
     `;
   }).join("");
+  elements.ticketTiers.innerHTML = state.availableTickets.map((ticket) => `
+    <article class="ticket-tier">
+      <div><strong>${escapeHtml(ticket.name)}</strong><span>₹${Number(ticket.price).toFixed(2)} · ${Number(ticket.available_count)} available</span></div>
+      <label>Qty
+        <input type="number" min="0" max="${Math.min(10, Number(ticket.available_count))}" value="${Number(state.selectedTicketQuantities.get(ticket.id) || 0)}" data-ticket-id="${Number(ticket.id)}">
+      </label>
+    </article>
+  `).join("");
   updateSelectionSummary();
 }
 
 function updateSelectionSummary() {
   const selected = state.availableSeats.filter((seat) => state.selectedSeatIds.has(seat.id));
-  const total = selected.reduce((sum, seat) => sum + Number(seat.price), 0);
-  elements.selectionSummary.textContent = selected.length
-    ? `${selected.length} seat${selected.length === 1 ? "" : "s"} · ₹${total.toFixed(2)}`
+  const seatTotal = selected.reduce((sum, seat) => sum + Number(seat.price), 0);
+  const ticketTotal = state.availableTickets.reduce((sum, ticket) =>
+    sum + Number(ticket.price) * Number(state.selectedTicketQuantities.get(ticket.id) || 0), 0);
+  const ticketCount = [...state.selectedTicketQuantities.values()].reduce((sum, quantity) => sum + quantity, 0);
+  const total = seatTotal + ticketTotal;
+  const count = selected.length + ticketCount;
+  elements.selectionSummary.textContent = count
+    ? `${count} ticket${count === 1 ? "" : "s"} · ₹${total.toFixed(2)}`
     : "No seats selected";
-  elements.bookButton.disabled = selected.length === 0;
+  elements.bookButton.disabled = count === 0;
 }
 
 function updateAuthUi() {
   const signedIn = Boolean(state.token);
-  elements.authForm.hidden = signedIn;
-  elements.signOut.hidden = !signedIn;
-  elements.toggleAuth.hidden = signedIn;
-  elements.accountHeading.textContent = signedIn ? `Welcome, ${state.user?.name || "back"}` : "Sign in to book";
-  elements.accountMessage.textContent = signedIn
-    ? `Signed in as ${state.user?.email || "your account"}.`
-    : "Sign in or create an account to reserve seats.";
+  elements.authGate.hidden = signedIn;
+  elements.appMain.hidden = !signedIn;
+  elements.appFooter.hidden = !signedIn;
+  elements.userHeader.hidden = !signedIn;
+  elements.userIdentity.textContent = signedIn
+    ? `${state.user?.name || ""} · ${state.user?.role === "venue_owner" || state.user?.role === "organizer" ? "Venue owner" : "Customer"}`
+    : "";
   elements.refreshBookings.hidden = !signedIn;
-  const canOrganize = ["organizer", "admin"].includes(state.user?.role);
-  elements.organizerPanel.hidden = !canOrganize;
+  const isOwner = ["venue_owner", "organizer", "admin"].includes(state.user?.role);
+  elements.organizerPanel.hidden = !isOwner;
+  document.querySelectorAll(".customer-view").forEach((element) => {
+    element.classList.toggle("role-hidden", isOwner);
+  });
+  if (isOwner) elements.eventDetails.hidden = true;
 }
 
 async function loadOrganizerOptions() {
-  const [categories, venues] = await Promise.all([
-    api("/api/categories", { auth: false }),
-    api("/api/venues", { auth: false }),
-  ]);
+  const categories = await api("/api/categories");
+  const venues = ["venue_owner", "organizer", "admin"].includes(state.user?.role)
+    ? await api("/api/organizer/venues/me")
+    : [];
   elements.eventCategory.innerHTML = categories.map((category) =>
     `<option value="${Number(category.id)}">${escapeHtml(category.name)}</option>`
   ).join("");
@@ -262,8 +321,11 @@ async function loadOrganizerOptions() {
 }
 
 async function loadOrganizerEvents() {
-  if (!["organizer", "admin"].includes(state.user?.role)) return;
-  const events = await api("/api/organizer/events/me");
+  if (!["venue_owner", "organizer", "admin"].includes(state.user?.role)) return;
+  const [events, venues] = await Promise.all([
+    api("/api/organizer/events/me"),
+    api("/api/organizer/venues/me"),
+  ]);
   const options = events.map((event) =>
     `<option value="${Number(event.id)}">${escapeHtml(event.title)}</option>`
   ).join("");
@@ -271,6 +333,28 @@ async function loadOrganizerEvents() {
   elements.metadataEvent.innerHTML = options || '<option value="">Create an event first</option>';
   elements.scheduleEvent.disabled = events.length === 0;
   elements.metadataEvent.disabled = events.length === 0;
+  elements.eventVenue.innerHTML = venues.map((venue) =>
+    `<option value="${Number(venue.id)}">${escapeHtml(venue.name)} · ${escapeHtml(venue.city || "")} · ${Number(venue.capacity)} capacity</option>`
+  ).join("") || '<option value="">Register a venue first</option>';
+  elements.eventVenue.disabled = venues.length === 0;
+  const scheduleOptions = [];
+  for (const event of events) {
+    const schedules = await api(`/api/events/${event.id}/schedules`);
+    for (const schedule of schedules) {
+      scheduleOptions.push(
+        `<option value="${Number(schedule.id)}">${escapeHtml(event.title)} · ${escapeHtml(new Date(schedule.start_time).toLocaleString())}</option>`,
+      );
+    }
+  }
+  elements.inventorySchedule.innerHTML = scheduleOptions.join("") || '<option value="">Create a schedule first</option>';
+  if (scheduleOptions.length) await loadOwnerInventory();
+  elements.ownerVenueList.innerHTML = venues.length ? venues.map((venue) => `
+    <article class="venue-summary-card">
+      <strong>${escapeHtml(venue.name)}</strong>
+      <span>${escapeHtml(venue.venue_type.replaceAll("_", " "))} · ${escapeHtml(venue.city || "")} · Capacity ${Number(venue.capacity)}</span>
+      <p>${escapeHtml(venue.layout_description || "Venue layout configured.")}</p>
+    </article>
+  `).join("") : '<p class="muted">Register your first venue to start listing events.</p>';
 }
 
 async function loadBookings() {
@@ -352,25 +436,47 @@ elements.seatsGrid.addEventListener("click", (event) => {
   if (state.selectedSeatIds.has(seatId)) {
     state.selectedSeatIds.delete(seatId);
   } else {
+    const ticketCount = [...state.selectedTicketQuantities.values()]
+      .reduce((sum, quantity) => sum + quantity, 0);
+    if (state.selectedSeatIds.size + ticketCount >= 10) {
+      showNotice("A booking can contain at most 10 tickets.", "error");
+      return;
+    }
     state.selectedSeatIds.add(seatId);
   }
   renderSeats();
 });
 
+elements.ticketTiers.addEventListener("input", (event) => {
+  const input = event.target.closest("[data-ticket-id]");
+  if (!input) return;
+  const ticketId = Number(input.dataset.ticketId);
+  const quantity = Math.max(0, Math.min(Number(input.max), Number(input.value) || 0));
+  const otherCount = [...state.selectedTicketQuantities.entries()]
+    .filter(([id]) => id !== ticketId)
+    .reduce((sum, [, count]) => sum + count, 0);
+  const allowed = Math.max(0, 10 - state.selectedSeatIds.size - otherCount);
+  const selected = Math.min(quantity, allowed);
+  input.value = String(selected);
+  if (selected) state.selectedTicketQuantities.set(ticketId, selected);
+  else state.selectedTicketQuantities.delete(ticketId);
+  updateSelectionSummary();
+});
+
 elements.bookButton.addEventListener("click", async () => {
-  if (!state.token) {
-    showNotice("Sign in before booking seats.", "error");
-    elements.emailInput.focus();
-    document.querySelector(".account-card").scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
-  }
   const eventSeatIds = [...state.selectedSeatIds];
   try {
     const booking = await api("/api/bookings", {
       method: "POST",
-      body: JSON.stringify({ event_seat_ids: eventSeatIds }),
+      body: JSON.stringify({
+        event_seat_ids: eventSeatIds,
+        ticket_type_quantities: [...state.selectedTicketQuantities.entries()].map(
+          ([ticket_type_id, quantity]) => ({ ticket_type_id, quantity }),
+        ),
+      }),
     });
     state.selectedSeatIds.clear();
+    state.selectedTicketQuantities.clear();
     await completePayment(booking.id, elements.paymentOutcome.value === "failure");
   } catch (error) {
     showNotice(error.message, "error");
@@ -391,6 +497,9 @@ elements.authForm.addEventListener("submit", async (event) => {
           name: elements.nameInput.value.trim(),
           email,
           password,
+          role: elements.accountRole.value,
+          business_name: elements.businessNameInput.value.trim() || null,
+          phone: elements.phoneInput.value.trim() || null,
         }),
       });
     }
@@ -406,8 +515,19 @@ elements.authForm.addEventListener("submit", async (event) => {
     state.user = result.user;
     sessionStorage.setItem(TOKEN_KEY, state.token);
     updateAuthUi();
-    await Promise.all([loadBookings(), loadOrganizerEvents()]);
-    showNotice(`You're signed in as ${result.user.name}.`, "success");
+    await loadEvents();
+    if (result.user.role === "user") {
+      await loadBookings();
+    } else {
+      await loadOrganizerOptions();
+      await loadOrganizerEvents();
+    }
+    showNotice(
+      result.user.role === "venue_owner"
+        ? `Welcome, ${result.user.name}. Register your venue to get started.`
+        : `You're signed in as ${result.user.name}.`,
+      "success",
+    );
   } catch (error) {
     showNotice(error.message, "error");
   }
@@ -416,19 +536,39 @@ elements.authForm.addEventListener("submit", async (event) => {
 elements.toggleAuth.addEventListener("click", () => {
   state.registerMode = !state.registerMode;
   elements.nameField.hidden = !state.registerMode;
+  elements.roleField.hidden = !state.registerMode;
   elements.nameInput.required = state.registerMode;
   elements.passwordInput.autocomplete = state.registerMode ? "new-password" : "current-password";
   elements.authSubmit.textContent = state.registerMode ? "Create account" : "Sign in";
   elements.toggleAuth.textContent = state.registerMode ? "I already have an account" : "Create account";
-  elements.accountHeading.textContent = state.registerMode ? "Create your account" : "Sign in to book";
+  elements.authGateHeading.textContent = state.registerMode ? "Create your account" : "Sign in to continue";
+  updateOwnerSignupFields();
 });
+
+function updateOwnerSignupFields() {
+  const showOwnerFields = state.registerMode && elements.accountRole.value === "venue_owner";
+  elements.businessNameField.hidden = !showOwnerFields;
+  elements.phoneField.hidden = !showOwnerFields;
+  elements.businessNameInput.required = showOwnerFields;
+}
+
+elements.accountRole.addEventListener("change", updateOwnerSignupFields);
 
 elements.signOut.addEventListener("click", () => {
   state.token = null;
   state.user = null;
   sessionStorage.removeItem(TOKEN_KEY);
   updateAuthUi();
-  loadBookings();
+  elements.appMain.hidden = true;
+  elements.authGate.hidden = false;
+  state.registerMode = false;
+  elements.authForm.reset();
+  elements.nameField.hidden = true;
+  elements.roleField.hidden = true;
+  updateOwnerSignupFields();
+  elements.authSubmit.textContent = "Sign in";
+  elements.toggleAuth.textContent = "Create account";
+  elements.authGateHeading.textContent = "Sign in to continue";
   showNotice("You've signed out.", "info");
 });
 
@@ -436,6 +576,58 @@ elements.refreshBookings.addEventListener("click", loadBookings);
 elements.bookingsList.addEventListener("click", (event) => {
   const button = event.target.closest(".retry-payment");
   if (button) completePayment(Number(button.dataset.bookingId), false);
+});
+
+function parseJsonField(input, label) {
+  try {
+    return JSON.parse(input.value);
+  } catch {
+    throw new Error(`${label} must be valid JSON.`);
+  }
+}
+
+function updateVenueCapacitySummary() {
+  try {
+    const sections = parseJsonField(elements.venueSections, "Sections");
+    if (!Array.isArray(sections)) throw new Error("Sections must be a JSON array.");
+    const capacity = sections.reduce((total, section) => total + Number(section.capacity || 0), 0);
+    elements.venueCapacitySummary.textContent = `Venue capacity: ${capacity}`;
+  } catch (error) {
+    elements.venueCapacitySummary.textContent = error.message;
+  }
+}
+
+elements.venueSections.addEventListener("input", updateVenueCapacitySummary);
+
+elements.venueForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const sections = parseJsonField(elements.venueSections, "Sections");
+    if (!Array.isArray(sections) || sections.length === 0) {
+      throw new Error("Add at least one venue section.");
+    }
+    const capacity = sections.reduce((total, section) => total + Number(section.capacity || 0), 0);
+    await api("/api/organizer/venues", {
+      method: "POST",
+      body: JSON.stringify({
+        name: elements.venueName.value.trim(),
+        venue_type: elements.venueType.value,
+        address: elements.venueAddress.value.trim(),
+        city: elements.venueCity.value.trim(),
+        layout_description: elements.venueLayout.value.trim() || null,
+        capacity,
+        sections,
+      }),
+    });
+    elements.venueForm.reset();
+    elements.venueSections.value = "[]";
+    updateVenueCapacitySummary();
+    showNotice("Venue and section layout saved. You can now publish events there.", "success");
+    await loadOrganizerOptions();
+    await loadOrganizerEvents();
+  } catch (error) {
+    showNotice(error.message, "error");
+  }
 });
 
 elements.eventForm.addEventListener("submit", async (event) => {
@@ -451,7 +643,7 @@ elements.eventForm.addEventListener("submit", async (event) => {
       }),
     });
     elements.eventForm.reset();
-    showNotice(`Event “${created.title}” created. Add a schedule to open seats for booking.`, "success");
+    showNotice(`Event "${created.title}" created. Add a schedule and ticket inventory next.`, "success");
     await Promise.all([loadOrganizerEvents(), loadEvents()]);
   } catch (error) {
     showNotice(error.message, "error");
@@ -466,17 +658,29 @@ elements.scheduleForm.addEventListener("submit", async (event) => {
     if (endTime && endTime <= startTime) {
       throw new Error("End time must be after start time.");
     }
-    await api(`/api/organizer/events/${Number(elements.scheduleEvent.value)}/schedules`, {
+    const sectionPrices = parseJsonField(elements.sectionPrices, "Section prices");
+    const ticketTypes = parseJsonField(elements.ticketTypes, "Ticket tiers");
+    if (!sectionPrices || Array.isArray(sectionPrices) || typeof sectionPrices !== "object") {
+      throw new Error("Section prices must be a JSON object.");
+    }
+    if (!Array.isArray(ticketTypes)) throw new Error("Ticket tiers must be a JSON array.");
+    const schedule = await api(`/api/organizer/events/${Number(elements.scheduleEvent.value)}/schedules`, {
       method: "POST",
       body: JSON.stringify({
         start_time: startTime.toISOString(),
         end_time: endTime?.toISOString() || null,
         base_price: Number(elements.schedulePrice.value),
+        section_prices: sectionPrices,
+        ticket_types: ticketTypes,
       }),
     });
     elements.scheduleForm.reset();
-    showNotice("Schedule created and venue seats added to its inventory.", "success");
-    await loadEvents();
+    elements.ticketTypes.value = "[]";
+    elements.sectionPrices.value = "{}";
+    showNotice("Schedule and ticket inventory published.", "success");
+    await Promise.all([loadEvents(), loadOrganizerEvents()]);
+    elements.inventorySchedule.value = String(schedule.id);
+    await loadOwnerInventory();
   } catch (error) {
     showNotice(error.message, "error");
   }
@@ -502,27 +706,55 @@ elements.metadataForm.addEventListener("submit", async (event) => {
 elements.metadataEvent.addEventListener("change", async () => {
   if (!elements.metadataEvent.value) return;
   try {
-    const result = await api(`/api/events/${Number(elements.metadataEvent.value)}/metadata`, { auth: false });
+    const result = await api(`/api/events/${Number(elements.metadataEvent.value)}/metadata`);
     elements.eventMetadata.value = JSON.stringify(result.metadata, null, 2);
   } catch (error) {
     showNotice(error.message, "error");
   }
 });
 
+async function loadOwnerInventory() {
+  if (!elements.inventorySchedule.value) {
+    elements.inventorySummary.innerHTML = '<p class="muted">Create a schedule to see inventory and sales.</p>';
+    return;
+  }
+  try {
+    const inventory = await api(
+      `/api/organizer/schedules/${Number(elements.inventorySchedule.value)}/inventory`,
+    );
+    const statuses = Object.entries(inventory.assigned_seats)
+      .map(([status, count]) => `<span>${escapeHtml(status)}: ${Number(count)}</span>`)
+      .join("");
+    const ticketRows = inventory.ticket_types.map((ticket) => `
+      <tr><td>${escapeHtml(ticket.name)}</td><td>₹${Number(ticket.price).toFixed(2)}</td>
+      <td>${Number(ticket.capacity)}</td><td>${Number(ticket.sold)}</td>
+      <td>${Number(ticket.held)}</td><td>${Number(ticket.available)}</td></tr>
+    `).join("");
+    elements.inventorySummary.innerHTML = `
+      <p><strong>${escapeHtml(inventory.event_title)}</strong> · ${escapeHtml(inventory.venue_name)} · Venue capacity ${Number(inventory.venue_capacity)}</p>
+      <div class="inventory-status">${statuses || "<span>No assigned-seat inventory</span>"}</div>
+      ${ticketRows ? `<div class="table-scroll"><table><thead><tr><th>Tier</th><th>Price</th><th>Allocated</th><th>Sold</th><th>Held</th><th>Available</th></tr></thead><tbody>${ticketRows}</tbody></table></div>` : ""}
+    `;
+  } catch (error) {
+    elements.inventorySummary.textContent = error.message;
+  }
+}
+
+elements.inventorySchedule.addEventListener("change", loadOwnerInventory);
+
 async function initialize() {
   checkApi();
-  loadEvents();
-  try {
-    await loadOrganizerOptions();
-  } catch (error) {
-    showNotice(`Could not load organizer form options: ${error.message}`, "error");
-  }
   if (state.token) {
     try {
       state.user = await api("/api/auth/me");
       updateAuthUi();
-      await Promise.all([loadBookings(), loadOrganizerEvents()]);
-      if (elements.metadataEvent.value) elements.metadataEvent.dispatchEvent(new Event("change"));
+      if (state.user.role === "user") {
+        await Promise.all([loadEvents(), loadBookings(), loadOrganizerOptions()]);
+      } else {
+        await loadOrganizerOptions();
+        await loadOrganizerEvents();
+        if (elements.metadataEvent.value) elements.metadataEvent.dispatchEvent(new Event("change"));
+      }
     } catch {
       state.token = null;
       state.user = null;
@@ -531,6 +763,9 @@ async function initialize() {
     }
   } else {
     updateAuthUi();
+    elements.authGate.hidden = false;
+    elements.appMain.hidden = true;
+    elements.appFooter.hidden = true;
   }
 }
 

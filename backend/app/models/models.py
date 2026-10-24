@@ -17,6 +17,7 @@ from app.db.postgres import Base
 class UserRole(str, enum.Enum):
     user = "user"
     organizer = "organizer"
+    venue_owner = "venue_owner"
     admin = "admin"
 
 
@@ -59,6 +60,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(30))
+    business_name: Mapped[str | None] = mapped_column(String(200))
     role: Mapped[UserRole] = mapped_column(
         Enum(
             UserRole,
@@ -93,9 +96,13 @@ class Venue(Base):
     address: Mapped[str | None] = mapped_column(Text)
     city: Mapped[str | None] = mapped_column(String(100))
     capacity: Mapped[int | None] = mapped_column(Integer)
+    venue_type: Mapped[str] = mapped_column(String(40), nullable=False, default="other")
+    layout_description: Mapped[str | None] = mapped_column(Text)
+    owner_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     sections: Mapped[list["VenueSection"]] = relationship("VenueSection", back_populates="venue")
     events: Mapped[list["Event"]] = relationship("Event", back_populates="venue")
+    owner: Mapped["User | None"] = relationship("User")
 
 
 class VenueSection(Base):
@@ -105,6 +112,7 @@ class VenueSection(Base):
     venue_id: Mapped[int] = mapped_column(ForeignKey("venues.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     total_seats: Mapped[int] = mapped_column(Integer, nullable=False)
+    inventory_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="assigned")
 
     venue: Mapped["Venue"] = relationship("Venue", back_populates="sections")
     seats: Mapped[list["Seat"]] = relationship("Seat", back_populates="section")
@@ -152,7 +160,37 @@ class EventSchedule(Base):
 
     event: Mapped["Event"] = relationship("Event", back_populates="schedules")
     event_seats: Mapped[list["EventSeat"]] = relationship("EventSeat", back_populates="schedule")
+    ticket_types: Mapped[list["EventTicketType"]] = relationship(
+        "EventTicketType",
+        back_populates="schedule",
+        cascade="all, delete-orphan",
+    )
     booking_items: Mapped[list["BookingItem"]] = relationship("BookingItem", back_populates="schedule")
+
+
+class EventTicketType(Base):
+    __tablename__ = "event_ticket_types"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    schedule_id: Mapped[int] = mapped_column(ForeignKey("event_schedules.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    price: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    reserved_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sold_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        CheckConstraint("price >= 0", name="ck_ticket_price_nonnegative"),
+        CheckConstraint("quantity > 0", name="ck_ticket_quantity_positive"),
+        CheckConstraint(
+            "reserved_count >= 0 AND sold_count >= 0 AND reserved_count + sold_count <= quantity",
+            name="ck_ticket_counts_within_quantity",
+        ),
+        UniqueConstraint("schedule_id", "name", name="uq_schedule_ticket_type_name"),
+    )
+
+    schedule: Mapped["EventSchedule"] = relationship("EventSchedule", back_populates="ticket_types")
+    booking_items: Mapped[list["BookingItem"]] = relationship("BookingItem", back_populates="ticket_type")
 
 
 class EventSeat(Base):
@@ -211,14 +249,25 @@ class BookingItem(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"), nullable=False)
-    event_seat_id: Mapped[int] = mapped_column(ForeignKey("event_seats.id"), nullable=False)
+    event_seat_id: Mapped[int | None] = mapped_column(ForeignKey("event_seats.id"))
+    ticket_type_id: Mapped[int | None] = mapped_column(ForeignKey("event_ticket_types.id"))
     schedule_id: Mapped[int] = mapped_column(ForeignKey("event_schedules.id"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     price_paid: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint(
+            "(event_seat_id IS NOT NULL AND ticket_type_id IS NULL AND quantity = 1) "
+            "OR (event_seat_id IS NULL AND ticket_type_id IS NOT NULL AND quantity > 0)",
+            name="ck_booking_item_inventory_source",
+        ),
+    )
 
     booking: Mapped["Booking"] = relationship("Booking", back_populates="items")
     schedule: Mapped["EventSchedule"] = relationship("EventSchedule", back_populates="booking_items")
-    event_seat: Mapped["EventSeat"] = relationship(
-        "EventSeat",
+    event_seat: Mapped["EventSeat | None"] = relationship("EventSeat", back_populates="booking_items")
+    ticket_type: Mapped["EventTicketType | None"] = relationship(
+        "EventTicketType",
         back_populates="booking_items",
     )
 

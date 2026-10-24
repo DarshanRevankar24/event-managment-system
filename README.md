@@ -55,8 +55,10 @@ The project focuses on both application development and database engineering. In
 - [x] User registration and login
 - [x] Browse, search, and filter events
 - [x] View event details, venues, schedules, and prices
-- [x] Organizer event and schedule management
-- [x] Venue sections and seat inventory
+- [x] Venue-owner registration and protected owner dashboard
+- [x] Venue profiles, venue type, capacity, layout sections, and generated seat maps
+- [x] Assigned seating and general-admission ticket tiers with independent prices and caps
+- [x] Owner inventory views for allocated, held, sold, and available tickets
 - [x] Create a booking and reserve available seats
 - [x] Simulated payment success/failure flow
 - [x] Booking confirmation and booking history
@@ -116,14 +118,15 @@ Payment processing is initially **simulated**. Do not store real card details or
 
 | Entity | Purpose |
 |---|---|
-| `users` | Customer, organizer, and administrator accounts |
+| `users` | Customer, venue-owner, legacy organizer, and administrator accounts |
 | `event_categories` | Categories such as movies, concerts, and sports |
 | `events` | Event title, description, category, and organizer |
-| `venues` | Physical or virtual event venues |
-| `venue_sections` | Sections, zones, or tiers within a venue |
-| `seats` | Physical seats or defined capacity units |
+| `venues` | Venue owner, type, location, capacity, and layout description |
+| `venue_sections` | Named assigned-seat or general-admission areas |
+| `seats` | Generated assigned physical seats |
 | `event_schedules` | Specific date and time instances of an event |
 | `event_seats` | Seat inventory and status for each schedule |
+| `event_ticket_types` | Priced general-admission tiers and their capacity/sales counters |
 | `bookings` | Booking reference, user, status, and totals |
 | `booking_items` | Seats or tickets included in a booking |
 | `payments` | Simulated payment attempts and outcomes |
@@ -134,6 +137,9 @@ Possible later tables include `cancellations`, `refunds`, `waitlist_entries`, `r
 
 - A physical seat is different from its availability for a particular event schedule.
 - `event_seats` should associate a seat with a schedule and enforce a unique constraint on `(schedule_id, seat_id)`.
+- General-admission tickets are schedule-specific inventory with per-tier price, capacity, held, and sold counts. Their cap is atomically enforced when reservations are placed.
+- Venue owners select assigned seating, general admission, or a mix by defining each section. Assigned sections generate a seat map using the configured row prefix and seats per row.
+- Venue capacity is the sum of section capacities; a schedule's total general-admission tier allocation cannot exceed its general-area capacity.
 - Use primary keys, foreign keys, `NOT NULL`, `CHECK`, and `UNIQUE` constraints where appropriate.
 - Store money using an exact numeric type such as `NUMERIC`, not floating-point types.
 - Store timestamps consistently and document the timezone policy.
@@ -251,13 +257,19 @@ CREATE DATABASE event_booking;
 
 Configure a database role with only the permissions required by the application. Do not use a database superuser as the application's production account.
 
-Once `database/schema.sql` is ready, run it against the new database using `psql` or pgAdmin. Then load sample data from `database/seed.sql`.
+For a new database, run the schema and seed commands. For an existing database from the previous project version, run only the additive migration once before restarting the updated backend:
 
 Example with `psql`:
 
 ```bash
 psql -U <db_user> -d event_booking -f database/schema.sql
 psql -U <db_user> -d event_booking -f database/seed.sql
+```
+
+Existing database only:
+
+```bash
+psql -U <db_user> -d event_booking -f database/migrations/001_venue_owner_ticket_inventory.sql
 ```
 
 Run these commands from the repository root; adjust paths if your files are located elsewhere.
@@ -326,7 +338,7 @@ cd frontend
 python -m http.server 5500
 ```
 
-Open `http://127.0.0.1:5500` in your browser. The frontend calls the API at `http://127.0.0.1:8000`; change `API_BASE_URL` in `frontend/src/js/app.js` if you run the API on another address. The page supports event search/filtering, registration/login, schedule and seat selection, simulated payment, booking history, and organizer event, schedule, and metadata forms.
+Open `http://127.0.0.1:5500` in your browser. The frontend calls the API at `http://127.0.0.1:8000`; change `API_BASE_URL` in `frontend/src/js/app.js` if you run the API on another address. Sign in or create an account first, then choose customer or venue owner during signup. Customers can search events, select assigned seats or priced ticket tiers, simulate payment, and review bookings. Venue owners can create a venue profile and layout, publish events/schedules, configure prices and ticket caps, add metadata, and see inventory/sales totals.
 
 For a local demo, `database/seed.sql` creates admin, organizer, and customer accounts whose password is `secret`. These fixed demo credentials are for a local development database only; change or remove them before exposing the application.
 
@@ -344,7 +356,7 @@ A booking must be protected by backend validation and database transactions—no
 
 ### Concurrency and double-booking prevention
 
-- Enforce uniqueness for each `(schedule_id, seat_id)` inventory record.
+- Enforce uniqueness for each `(schedule_id, seat_id)` inventory record and `(schedule_id, ticket tier name)`.
 - Use transactions and suitable row locks or conditional updates.
 - Check that the number of seats successfully claimed equals the number requested; otherwise roll back the operation.
 - Prevent duplicate payment processing and confirmation when a pending booking is submitted concurrently.
@@ -352,7 +364,7 @@ A booking must be protected by backend validation and database transactions—no
 - Never trust availability data previously shown by the frontend.
 - Add tests in which two concurrent requests attempt to book the same seat; only one should succeed.
 
-Seat claims use conditional `UPDATE ... WHERE status = AVAILABLE` statements and return only the rows successfully claimed. If the full requested set is not claimed, the transaction rolls back. The concurrency regression test verifies that only one of two overlapping requests can claim a seat.
+Seat claims use conditional `UPDATE ... WHERE status = AVAILABLE` statements, and general-admission tiers use a conditional capacity update. If the full requested inventory is not claimed, the transaction rolls back. The concurrency regression test verifies only one overlapping reservation can claim each unit of inventory.
 
 ## Project Documentation
 
@@ -366,12 +378,12 @@ Seat claims use conditional `UPDATE ... WHERE status = AVAILABLE` statements and
 
 ## Demo walkthrough
 
-1. Configure the local `.env` and `atlas-credentials.env`, create a PostgreSQL database, then run `database/schema.sql` once and `database/seed.sql`.
+1. Configure the local `.env` and `atlas-credentials.env`, create a PostgreSQL database, then run `database/schema.sql` once and `database/seed.sql` (existing installations run the migration instead of re-running the schema).
 2. Start FastAPI and the static frontend using the commands in [Running the Application](#running-the-application).
 3. Browse the seeded Bangalore Jazz Night, open a schedule, and inspect the available seats.
-4. Register a customer account or sign in with a local demo account, select a seat, and test both simulated payment outcomes.
-5. Sign in as the seeded organizer to create an event, add a schedule (inventory is generated from the venue's existing seats), and edit flexible event metadata.
-6. Review booking status in the account history and confirm service connectivity at `/health`.
+4. Sign up as a customer, select assigned seats or general-admission ticket tiers, and test both simulated payment outcomes.
+5. Create another account as a venue owner. Register a venue by defining assigned/general sections, create an event and a schedule, set section prices and general-admission ticket tiers, then review sales/availability in the owner dashboard.
+6. Review customer booking history and confirm service connectivity at `/health`.
 
 The local seed accounts are documented in [Running the Application](#running-the-application). Do not use them outside a local development database.
 
@@ -386,6 +398,7 @@ The current API provides these endpoints:
 | `GET` | `/health` | Health check |
 | `GET` | `/api/categories` | List event categories |
 | `GET` | `/api/venues` | List venues |
+| `GET` | `/api/venues/{venue_id}` | Venue profile, layout, and sections |
 | `POST` | `/api/auth/register` | Register a user |
 | `POST` | `/api/auth/login` | Authenticate a user |
 | `GET` | `/api/auth/me` | Current user profile |
@@ -394,13 +407,17 @@ The current API provides these endpoints:
 | `GET` | `/api/events/{event_id}/schedules` | List event schedules |
 | `GET` | `/api/events/{event_id}/metadata` | Read optional MongoDB metadata |
 | `GET` | `/api/schedules/{schedule_id}/seats` | View schedule-specific seat availability |
+| `GET` | `/api/schedules/{schedule_id}/tickets` | View priced ticket tiers and availability |
 | `POST` | `/api/bookings` | Create a booking / claim seats |
 | `GET` | `/api/bookings/me` | View the authenticated user's bookings |
 | `GET` | `/api/bookings/{booking_id}` | View a booking |
 | `POST` | `/api/bookings/{booking_id}/payment` | Simulate payment outcome |
 | `GET` | `/api/organizer/events/me` | List the organizer's events |
 | `POST` | `/api/organizer/events` | Create an event (organizer role) |
+| `GET` | `/api/organizer/venues/me` | List venues owned by the current owner |
+| `POST` | `/api/organizer/venues` | Create venue profile and assigned/general sections |
 | `POST` | `/api/organizer/events/{event_id}/schedules` | Create a schedule (organizer role) |
+| `GET` | `/api/organizer/schedules/{schedule_id}/inventory` | View schedule capacity, holds, sold, and available tickets |
 | `PUT` | `/api/organizer/events/{event_id}/metadata` | Save optional MongoDB metadata |
 
 Private endpoints use bearer-token authentication and role-based authorization. Request data is validated using Pydantic schemas.

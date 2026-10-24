@@ -12,9 +12,56 @@
     <header class="site-header">
       <a class="brand" href="#" aria-label="Gather home"><span class="brand-mark">G</span> gather</a>
       <div class="api-indicator"><span id="apiLight" class="status-light"></span><span id="apiStatus">Connecting to API…</span></div>
+      <div id="userHeader" class="user-header" hidden>
+        <span id="userIdentity"></span>
+        <button id="signOut" class="button button-quiet" type="button">Sign out</button>
+      </div>
     </header>
 
-    <main>
+    <main id="authGate" class="auth-gate">
+      <section class="auth-gate-card">
+        <p class="eyebrow">Welcome to Gather</p>
+        <h1 id="authGateHeading">Sign in to continue</h1>
+        <p class="hero-copy">Book an experience or manage your venue from one account.</p>
+        <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+        <form id="authForm" class="auth-form">
+          <label id="nameField" hidden>
+            Your name
+            <input id="nameInput" name="name" autocomplete="name">
+          </label>
+          <label>
+            Email
+            <input id="emailInput" name="email" type="email" autocomplete="email" required>
+          </label>
+          <label>
+            Password
+            <input id="passwordInput" name="password" type="password" autocomplete="current-password" minlength="8" required>
+            <small>Use at least 8 characters.</small>
+          </label>
+          <label id="roleField" hidden>
+            I want to use Gather as
+            <select id="accountRole" name="role">
+              <option value="user">Customer — discover and book events</option>
+              <option value="venue_owner">Venue owner — list venues and manage ticket sales</option>
+            </select>
+          </label>
+          <label id="businessNameField" hidden>
+            Business or owner name
+            <input id="businessNameInput" name="business_name" maxlength="200" autocomplete="organization">
+          </label>
+          <label id="phoneField" hidden>
+            Contact phone
+            <input id="phoneInput" name="phone" type="tel" maxlength="30" autocomplete="tel">
+          </label>
+          <div class="auth-actions">
+            <button id="authSubmit" class="button button-primary" type="submit">Sign in</button>
+            <button id="toggleAuth" class="button button-quiet" type="button">Create account</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <main id="appMain" hidden>
       <section class="hero">
         <p class="eyebrow">Make a day of it</p>
         <h1>Find your <span>next experience.</span></h1>
@@ -32,9 +79,9 @@
         </form>
       </section>
 
-      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <div id="appNotice" class="notice" role="status" aria-live="polite" hidden></div>
 
-      <section class="content-section" aria-labelledby="eventsHeading">
+      <section class="content-section customer-view" aria-labelledby="eventsHeading">
         <div class="section-heading">
           <div>
             <p class="eyebrow">The good stuff</p>
@@ -47,7 +94,7 @@
         </div>
       </section>
 
-      <section id="eventDetails" class="content-section details-section" aria-labelledby="detailsHeading" hidden>
+      <section id="eventDetails" class="content-section details-section customer-view" aria-labelledby="detailsHeading" hidden>
         <div class="section-heading">
           <div>
             <p class="eyebrow">Your evening, your way</p>
@@ -66,6 +113,7 @@
             </div>
             <div class="seat-legend"><span></span> Available <span class="legend-booked"></span> Unavailable</div>
           </div>
+          <div id="ticketTiers" class="ticket-tiers"></div>
           <div id="seatsGrid" class="seats-grid"></div>
           <div class="checkout-bar">
             <p id="selectionSummary" class="muted">No seats selected</p>
@@ -81,36 +129,7 @@
         </div>
       </section>
 
-      <div class="account-layout">
-        <section class="account-card" aria-labelledby="accountHeading">
-          <div class="section-heading compact-heading">
-            <div>
-              <p class="eyebrow">Your account</p>
-              <h2 id="accountHeading">Sign in to book</h2>
-            </div>
-          </div>
-          <p id="accountMessage" class="muted">Sign in or create an account to reserve seats.</p>
-          <form id="authForm" class="auth-form">
-            <label id="nameField" hidden>
-              Name
-              <input id="nameInput" name="name" autocomplete="name">
-            </label>
-            <label>
-              Email
-              <input id="emailInput" name="email" type="email" autocomplete="email" required>
-            </label>
-            <label>
-              Password
-              <input id="passwordInput" name="password" type="password" autocomplete="current-password" required>
-            </label>
-            <div class="auth-actions">
-              <button id="authSubmit" class="button button-primary" type="submit">Sign in</button>
-              <button id="toggleAuth" class="button button-quiet" type="button">Create account</button>
-              <button id="signOut" class="button button-quiet" type="button" hidden>Sign out</button>
-            </div>
-          </form>
-        </section>
-
+      <div class="account-layout customer-view">
         <section class="account-card history-card" aria-labelledby="historyHeading">
           <div class="section-heading compact-heading">
             <div>
@@ -123,7 +142,7 @@
         </section>
       </div>
 
-      <section id="organizerPanel" class="content-section organizer-panel" aria-labelledby="organizerHeading" hidden>
+      <section id="organizerPanel" class="content-section organizer-panel owner-view" aria-labelledby="organizerHeading" hidden>
         <div class="section-heading">
           <div>
             <p class="eyebrow">Organizer tools</p>
@@ -131,6 +150,29 @@
           </div>
         </div>
         <div class="organizer-forms">
+          <form id="venueForm" class="auth-form organizer-form">
+            <h3>Register a venue</h3>
+            <label>Venue name<input id="venueName" maxlength="200" required></label>
+            <label>Venue type
+              <select id="venueType" required>
+                <option value="theater">Theater / cinema</option>
+                <option value="concert_hall">Concert hall</option>
+                <option value="stadium">Stadium / arena</option>
+                <option value="conference">Conference / banquet</option>
+                <option value="outdoor">Outdoor venue</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>Address<input id="venueAddress" maxlength="500" required></label>
+            <label>City<input id="venueCity" maxlength="100" required></label>
+            <label>Venue layout description<textarea id="venueLayout" rows="2"></textarea></label>
+            <label>Sections and ticketing mode (JSON)
+              <textarea id="venueSections" rows="7" required>[{"name":"Balcony","capacity":40,"inventory_mode":"assigned","seats_per_row":10,"row_prefix":"A"},{"name":"Floor","capacity":60,"inventory_mode":"general"}]</textarea>
+              <small>Each section is assigned or general admission. Assigned seats are generated from capacity and seats_per_row.</small>
+            </label>
+            <p id="venueCapacitySummary" class="muted">Venue capacity: 100</p>
+            <button class="button button-primary" type="submit">Save venue layout</button>
+          </form>
           <form id="eventForm" class="auth-form organizer-form">
             <h3>Create an event</h3>
             <label>
@@ -169,7 +211,15 @@
               Base price (₹)
               <input id="schedulePrice" name="base_price" type="number" min="0" step="0.01" required>
             </label>
-            <button class="button button-primary" type="submit">Add schedule and seats</button>
+            <label>Assigned-seat section prices (JSON)
+              <textarea id="sectionPrices" rows="3">{}</textarea>
+              <small>Optional price overrides, e.g. {"Balcony":500,"Front Row":900}.</small>
+            </label>
+            <label>General-admission ticket tiers (JSON)
+              <textarea id="ticketTypes" rows="5">[{"name":"Early bird","price":499,"quantity":30},{"name":"Standard","price":799,"quantity":30}]</textarea>
+              <small>Leave as [] for assigned-seat-only venues. Tier total cannot exceed general-section capacity.</small>
+            </label>
+            <button class="button button-primary" type="submit">Publish schedule and inventory</button>
           </form>
           <form id="metadataForm" class="auth-form organizer-form">
             <h3>Flexible event details</h3>
@@ -184,10 +234,18 @@
             <button class="button button-primary" type="submit">Save metadata</button>
           </form>
         </div>
+        <div class="owner-inventory">
+          <h3>Venue and ticket inventory</h3>
+          <div id="ownerVenueList" class="owner-venue-list"></div>
+          <label>Schedule inventory
+            <select id="inventorySchedule"></select>
+          </label>
+          <div id="inventorySummary" class="inventory-summary"><p class="muted">Create a schedule to see inventory and sales.</p></div>
+        </div>
       </section>
     </main>
 
-    <footer class="site-footer">
+    <footer id="appFooter" class="site-footer" hidden>
       <span>Gather · Multi-event booking demo</span>
       <span>Payments are simulated. No card details are collected.</span>
     </footer>

@@ -5,8 +5,8 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.postgres import get_db
@@ -14,9 +14,9 @@ from app.db.mongodb import log_activity
 from app.core.config import settings
 from app.models import (
     Booking, BookingItem, BookingStatus,
-    Event, EventSchedule, EventSeat, Seat, SeatStatus, Payment, PaymentStatus, User,
+    Event, EventSchedule, EventSeat, EventTicketType, Seat, SeatStatus, Payment, PaymentStatus, User,
 )
-from app.api.routes.auth import get_current_user
+from app.api.routes.auth import get_current_user, require_customer
 
 router = APIRouter()
 
@@ -36,7 +36,8 @@ def _expire_pending_bookings(db: Session, schedule_id: int | None = None) -> Non
     candidates = (
         select(Booking.id)
         .join(BookingItem, BookingItem.booking_id == Booking.id)
-        .join(EventSeat, EventSeat.id == BookingItem.event_seat_id)
+        .outerjoin(EventSeat, EventSeat.id == BookingItem.event_seat_id)
+        .outerjoin(EventTicketType, EventTicketType.id == BookingItem.ticket_type_id)
         .where(
             Booking.status == BookingStatus.pending,
             Booking.created_at < cutoff,
@@ -44,7 +45,12 @@ def _expire_pending_bookings(db: Session, schedule_id: int | None = None) -> Non
         .distinct()
     )
     if schedule_id is not None:
-        candidates = candidates.where(EventSeat.schedule_id == schedule_id)
+        candidates = candidates.where(
+            or_(
+                EventSeat.schedule_id == schedule_id,
+                EventTicketType.schedule_id == schedule_id,
+            )
+        )
     candidate_ids = db.execute(candidates).scalars().all()
     if not candidate_ids:
         return
@@ -65,7 +71,8 @@ def _expire_pending_bookings(db: Session, schedule_id: int | None = None) -> Non
     ).scalars().all()
     if expired_ids:
         seat_ids = select(BookingItem.event_seat_id).where(
-            BookingItem.booking_id.in_(expired_ids)
+            BookingItem.booking_id.in_(expired_ids),
+            BookingItem.event_seat_id.is_not(None),
         )
         db.execute(
             update(EventSeat)
@@ -75,6 +82,23 @@ def _expire_pending_bookings(db: Session, schedule_id: int | None = None) -> Non
             )
             .values(status=SeatStatus.available)
         )
+        ticket_quantities = (
+            select(BookingItem.ticket_type_id, func.sum(BookingItem.quantity))
+            .where(
+                BookingItem.booking_id.in_(expired_ids),
+                BookingItem.ticket_type_id.is_not(None),
+            )
+            .group_by(BookingItem.ticket_type_id)
+        )
+        for ticket_type_id, quantity in db.execute(ticket_quantities):
+            db.execute(
+                update(EventTicketType)
+                .where(
+                    EventTicketType.id == ticket_type_id,
+                    EventTicketType.reserved_count >= quantity,
+                )
+                .values(reserved_count=EventTicketType.reserved_count - quantity)
+            )
         db.commit()
         for booking_id in expired_ids:
             log_activity("booking_expired", owner_by_booking[booking_id], booking_id)
@@ -86,8 +110,10 @@ def _expire_pending_bookings(db: Session, schedule_id: int | None = None) -> Non
 
 class BookingItemOut(BaseModel):
     id: int
-    event_seat_id: int
+    event_seat_id: int | None
+    ticket_type_id: int | None
     schedule_id: int
+    quantity: int
     price_paid: float
 
     model_config = {"from_attributes": True}
@@ -104,10 +130,27 @@ class BookingOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TicketSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ticket_type_id: int = Field(gt=0)
+    quantity: int = Field(gt=0, le=10)
+
 class BookingCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    event_seat_ids: list[int] = Field(min_length=1, max_length=10)
+    event_seat_ids: list[int] = Field(default_factory=list, max_length=10)
+    ticket_type_quantities: list[TicketSelection] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def validate_inventory_selection(self) -> "BookingCreate":
+        if not self.event_seat_ids and not self.ticket_type_quantities:
+            raise ValueError("Select at least one seat or ticket")
+        if sum(ticket.quantity for ticket in self.ticket_type_quantities) + len(self.event_seat_ids) > 10:
+            raise ValueError("A booking can contain at most 10 tickets")
+        if len({ticket.ticket_type_id for ticket in self.ticket_type_quantities}) != len(self.ticket_type_quantities):
+            raise ValueError("Duplicate ticket types provided")
+        return self
 
 
 class PaymentRequest(BaseModel):
@@ -122,7 +165,11 @@ class PaymentRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.get("/schedules/{schedule_id}/seats")
-def list_schedule_seats(schedule_id: int, db: Session = Depends(get_db)):
+def list_schedule_seats(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """View available seats for a specific schedule."""
     schedule_exists = (
         db.query(EventSchedule.id)
@@ -155,11 +202,46 @@ def list_schedule_seats(schedule_id: int, db: Session = Depends(get_db)):
     ]
 
 
+@router.get("/schedules/{schedule_id}/tickets")
+def list_schedule_tickets(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    schedule = (
+        db.query(EventSchedule)
+        .join(Event, Event.id == EventSchedule.event_id)
+        .filter(EventSchedule.id == schedule_id, Event.is_active.is_(True))
+        .first()
+    )
+    if schedule is None:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    _expire_pending_bookings(db, schedule_id)
+    ticket_types = (
+        db.query(EventTicketType)
+        .filter(EventTicketType.schedule_id == schedule_id)
+        .order_by(EventTicketType.price, EventTicketType.name)
+        .all()
+    )
+    return [
+        {
+            "id": ticket.id,
+            "name": ticket.name,
+            "price": float(ticket.price),
+            "quantity": ticket.quantity,
+            "reserved_count": ticket.reserved_count,
+            "sold_count": ticket.sold_count,
+            "available_count": ticket.quantity - ticket.reserved_count - ticket.sold_count,
+        }
+        for ticket in ticket_types
+    ]
+
+
 @router.post("/bookings", response_model=BookingOut, status_code=201)
 def create_booking(
     body: BookingCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_customer),
 ):
     """
     Create a booking and atomically claim the requested seats.
@@ -171,33 +253,82 @@ def create_booking(
         raise HTTPException(status_code=400, detail="Duplicate seats provided")
 
     _expire_pending_bookings(db)
-    existing_ids = db.execute(
-        select(EventSeat.id).where(EventSeat.id.in_(body.event_seat_ids))
-    ).scalars().all()
-    if len(existing_ids) != len(body.event_seat_ids):
-        raise HTTPException(status_code=404, detail="One or more seats not found")
+    schedule_ids: set[int] = set()
+    seats = []
+    tickets = []
 
-    claimed_ids = db.execute(
-        update(EventSeat)
-        .where(
-            EventSeat.id.in_(body.event_seat_ids),
-            EventSeat.status == SeatStatus.available,
-        )
-        .values(status=SeatStatus.held)
-        .returning(EventSeat.id)
-    ).scalars().all()
-    if len(claimed_ids) != len(body.event_seat_ids):
-        unavailable = sorted(set(body.event_seat_ids) - set(claimed_ids))
+    if body.event_seat_ids:
+        seats = db.execute(
+            select(EventSeat)
+            .join(EventSchedule, EventSchedule.id == EventSeat.schedule_id)
+            .join(Event, Event.id == EventSchedule.event_id)
+            .where(EventSeat.id.in_(body.event_seat_ids), Event.is_active.is_(True))
+        ).scalars().all()
+        if len(seats) != len(body.event_seat_ids):
+            raise HTTPException(status_code=404, detail="One or more seats not found")
+        schedule_ids.update(seat.schedule_id for seat in seats)
+        claimed_ids = db.execute(
+            update(EventSeat)
+            .where(
+                EventSeat.id.in_(body.event_seat_ids),
+                EventSeat.status == SeatStatus.available,
+            )
+            .values(status=SeatStatus.held)
+            .returning(EventSeat.id)
+        ).scalars().all()
+        if len(claimed_ids) != len(body.event_seat_ids):
+            unavailable = sorted(set(body.event_seat_ids) - set(claimed_ids))
+            db.rollback()
+            raise HTTPException(status_code=409, detail=f"Seats already taken: {unavailable}")
+
+    ticket_by_id = {}
+    if body.ticket_type_quantities:
+        ticket_ids = [selection.ticket_type_id for selection in body.ticket_type_quantities]
+        tickets = db.execute(
+            select(EventTicketType)
+            .join(EventSchedule, EventSchedule.id == EventTicketType.schedule_id)
+            .join(Event, Event.id == EventSchedule.event_id)
+            .where(
+                EventTicketType.id.in_(ticket_ids),
+                Event.is_active.is_(True),
+            )
+        ).scalars().all()
+        if len(tickets) != len(ticket_ids):
+            db.rollback()
+            raise HTTPException(status_code=404, detail="One or more ticket types not found")
+        ticket_by_id = {ticket.id: ticket for ticket in tickets}
+        schedule_ids.update(ticket.schedule_id for ticket in tickets)
+        if len(schedule_ids) != 1:
+            db.rollback()
+            raise HTTPException(status_code=400, detail="A booking must contain inventory from one schedule")
+        for selection in body.ticket_type_quantities:
+            ticket_id = db.execute(
+                update(EventTicketType)
+                .where(
+                    EventTicketType.id == selection.ticket_type_id,
+                    EventTicketType.reserved_count
+                    + EventTicketType.sold_count
+                    + selection.quantity <= EventTicketType.quantity,
+                )
+                .values(reserved_count=EventTicketType.reserved_count + selection.quantity)
+                .returning(EventTicketType.id)
+            ).scalar_one_or_none()
+            if ticket_id is None:
+                db.rollback()
+                raise HTTPException(status_code=409, detail="Not enough tickets remain in a selected tier")
+
+    if len(schedule_ids) != 1:
         db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail=f"Seats already taken: {unavailable}",
-        )
+        raise HTTPException(status_code=400, detail="All inventory must belong to one schedule")
 
-    seats = db.execute(
-        select(EventSeat).where(EventSeat.id.in_(body.event_seat_ids))
-    ).scalars().all()
-    total = sum((s.price for s in seats), start=Decimal("0.00"))
+    total = sum((seat.price for seat in seats), start=Decimal("0.00"))
+    total += sum(
+        (
+            ticket_by_id[selection.ticket_type_id].price * selection.quantity
+            for selection in body.ticket_type_quantities
+        ),
+        start=Decimal("0.00"),
+    )
 
     # Create the booking record
     booking = Booking(
@@ -216,7 +347,19 @@ def create_booking(
                 booking_id=booking.id,
                 event_seat_id=seat.id,
                 schedule_id=seat.schedule_id,
+                quantity=1,
                 price_paid=seat.price,
+            )
+        )
+    for selection in body.ticket_type_quantities:
+        ticket = ticket_by_id[selection.ticket_type_id]
+        db.add(
+            BookingItem(
+                booking_id=booking.id,
+                ticket_type_id=ticket.id,
+                schedule_id=ticket.schedule_id,
+                quantity=selection.quantity,
+                price_paid=ticket.price,
             )
         )
 
@@ -229,7 +372,7 @@ def create_booking(
 @router.get("/bookings/me", response_model=list[BookingOut])
 def my_bookings(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_customer),
 ):
     """Return all bookings for the authenticated user."""
     return db.query(Booking).filter(Booking.user_id == current_user.id).all()
@@ -239,7 +382,7 @@ def my_bookings(
 def get_booking(
     booking_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_customer),
 ):
     """Get a booking by ID. Users can only see their own bookings."""
     booking = db.execute(
@@ -257,7 +400,7 @@ def simulate_payment(
     booking_id: int,
     body: PaymentRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_customer),
 ):
     """
     Simulate a payment attempt.
@@ -305,10 +448,17 @@ def simulate_payment(
 
     if success:
         for item in booking.items:
-            item.event_seat.status = SeatStatus.booked
+            if item.event_seat is not None:
+                item.event_seat.status = SeatStatus.booked
+            elif item.ticket_type is not None:
+                item.ticket_type.reserved_count -= item.quantity
+                item.ticket_type.sold_count += item.quantity
     else:
         for item in booking.items:
-            item.event_seat.status = SeatStatus.available
+            if item.event_seat is not None:
+                item.event_seat.status = SeatStatus.available
+            elif item.ticket_type is not None:
+                item.ticket_type.reserved_count -= item.quantity
 
     db.commit()
     db.refresh(booking)

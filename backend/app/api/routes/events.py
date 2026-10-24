@@ -6,6 +6,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pymongo.errors import PyMongoError
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.mongodb import get_event_metadata_collection
@@ -15,6 +16,7 @@ from app.models import (
     EventCategory,
     EventSchedule,
     EventSeat,
+    EventTicketType,
     Seat,
     Venue,
     VenueSection,
@@ -51,6 +53,63 @@ class EventCreate(BaseModel):
     venue_id: int = Field(gt=0)
 
 
+class VenueSectionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    capacity: int = Field(gt=0, le=5000)
+    inventory_mode: str = Field(pattern="^(assigned|general)$")
+    seats_per_row: int = Field(default=10, gt=0, le=50)
+    row_prefix: str = Field(default="A", min_length=1, max_length=2, pattern="^[A-Z]{1,2}$")
+
+
+class VenueCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    venue_type: str = Field(pattern="^(theater|concert_hall|stadium|conference|outdoor|other)$")
+    address: str = Field(min_length=1, max_length=500)
+    city: str = Field(min_length=1, max_length=100)
+    capacity: int = Field(gt=0, le=10000)
+    layout_description: Optional[str] = Field(default=None, max_length=5000)
+    sections: list[VenueSectionCreate] = Field(min_length=1, max_length=50)
+
+    @field_validator("name", "address", "city")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("This field must not be blank")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_capacity(self) -> "VenueCreate":
+        if sum(section.capacity for section in self.sections) != self.capacity:
+            raise ValueError("Venue capacity must equal the sum of section capacities")
+        if sum(section.capacity for section in self.sections if section.inventory_mode == "assigned") > 5000:
+            raise ValueError("Assigned-seat layouts are limited to 5,000 seats")
+        names = [section.name.casefold() for section in self.sections]
+        if len(names) != len(set(names)):
+            raise ValueError("Section names must be unique")
+        return self
+
+
+class TicketTypeCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    quantity: int = Field(gt=0, le=10000)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Ticket type name must not be blank")
+        return normalized
+
+
 class ScheduleOut(BaseModel):
     id: int
     event_id: int
@@ -65,6 +124,8 @@ class ScheduleCreate(BaseModel):
     start_time: datetime
     end_time: Optional[datetime] = None
     base_price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    section_prices: dict[str, Decimal] = Field(default_factory=dict)
+    ticket_types: list["TicketTypeCreate"] = Field(default_factory=list, max_length=50)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -79,6 +140,22 @@ class ScheduleCreate(BaseModel):
     def validate_time_range(self) -> "ScheduleCreate":
         if self.end_time is not None and self.end_time <= self.start_time:
             raise ValueError("End time must be after start time")
+        return self
+
+    @field_validator("section_prices")
+    @classmethod
+    def validate_section_prices(cls, value: dict[str, Decimal]) -> dict[str, Decimal]:
+        if any(price < 0 for price in value.values()):
+            raise ValueError("Section prices cannot be negative")
+        return value
+
+    @model_validator(mode="after")
+    def validate_ticket_types(self) -> "ScheduleCreate":
+        names = [ticket.name.casefold() for ticket in self.ticket_types]
+        if len(names) != len(set(names)):
+            raise ValueError("Ticket type names must be unique")
+        if sum(ticket.quantity for ticket in self.ticket_types) > 10000:
+            raise ValueError("A schedule cannot allocate more than 10,000 tickets")
         return self
 
 
@@ -106,6 +183,9 @@ class VenueOut(BaseModel):
     id: int
     name: str
     city: Optional[str]
+    venue_type: str
+    capacity: Optional[int]
+    layout_description: Optional[str]
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -115,13 +195,120 @@ class VenueOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.get("/categories", response_model=list[CategoryOut])
-def list_categories(db: Session = Depends(get_db)):
+def list_categories(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     return db.query(EventCategory).order_by(EventCategory.name).all()
 
 
 @router.get("/venues", response_model=list[VenueOut])
-def list_venues(db: Session = Depends(get_db)):
+def list_venues(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     return db.query(Venue).order_by(Venue.city, Venue.name).all()
+
+
+@router.get("/venues/{venue_id}")
+def get_venue_details(
+    venue_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    venue = db.query(Venue).filter(Venue.id == venue_id).first()
+    if venue is None:
+        raise HTTPException(status_code=404, detail="Venue not found")
+    sections = db.query(VenueSection).filter(VenueSection.venue_id == venue_id).all()
+    return {
+        "id": venue.id,
+        "name": venue.name,
+        "venue_type": venue.venue_type,
+        "address": venue.address,
+        "city": venue.city,
+        "capacity": venue.capacity,
+        "layout_description": venue.layout_description,
+        "sections": [
+            {
+                "id": section.id,
+                "name": section.name,
+                "capacity": section.total_seats,
+                "inventory_mode": section.inventory_mode,
+                "seats": [
+                    seat.seat_number
+                    for seat in db.query(Seat)
+                    .filter(Seat.section_id == section.id)
+                    .order_by(Seat.seat_number)
+                    .all()
+                ],
+            }
+            for section in sections
+        ],
+    }
+
+
+@router.get("/organizer/venues/me", response_model=list[VenueOut])
+def list_my_venues(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_organizer),
+):
+    query = db.query(Venue)
+    if current_user.role.value == "venue_owner":
+        query = query.filter(Venue.owner_user_id == current_user.id)
+    return query.order_by(Venue.city, Venue.name).all()
+
+
+@router.post("/organizer/venues", response_model=VenueOut, status_code=201)
+def create_venue(
+    body: VenueCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_organizer),
+):
+    venue = Venue(
+        name=body.name,
+        venue_type=body.venue_type,
+        address=body.address,
+        city=body.city,
+        capacity=body.capacity,
+        layout_description=body.layout_description,
+        owner_user_id=current_user.id,
+    )
+    db.add(venue)
+    db.flush()
+
+    sections = [
+        VenueSection(
+            venue_id=venue.id,
+            name=section.name,
+            total_seats=section.capacity,
+            inventory_mode=section.inventory_mode,
+        )
+        for section in body.sections
+    ]
+    db.add_all(sections)
+    db.flush()
+
+    seats = []
+    for section, section_body in zip(sections, body.sections):
+        if section_body.inventory_mode != "assigned":
+            continue
+        for index in range(section_body.capacity):
+            row_number, seat_index = divmod(index, section_body.seats_per_row)
+            row_label = ""
+            row_number += 1
+            while row_number:
+                row_number, remainder = divmod(row_number - 1, 26)
+                row_label = chr(65 + remainder) + row_label
+            seats.append(
+                Seat(
+                    section_id=section.id,
+                    seat_number=f"{section_body.row_prefix}{row_label}{seat_index + 1}",
+                )
+            )
+    db.add_all(seats)
+    db.commit()
+    db.refresh(venue)
+    return venue
 
 
 @router.get("/events", response_model=list[EventOut])
@@ -132,6 +319,7 @@ def list_events(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """List and filter events."""
     q = db.query(Event).options(joinedload(Event.category), joinedload(Event.venue)).filter(
@@ -161,7 +349,11 @@ def list_my_events(
 
 
 @router.get("/events/{event_id}", response_model=EventOut)
-def get_event(event_id: int, db: Session = Depends(get_db)):
+def get_event(
+    event_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """Get a single event by ID."""
     event = db.query(Event).options(joinedload(Event.category), joinedload(Event.venue)).filter(
         Event.id == event_id,
@@ -173,7 +365,11 @@ def get_event(event_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/events/{event_id}/schedules", response_model=list[ScheduleOut])
-def list_schedules(event_id: int, db: Session = Depends(get_db)):
+def list_schedules(
+    event_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """List all schedules for an event."""
     event = db.query(Event).filter(
         Event.id == event_id,
@@ -190,7 +386,11 @@ def list_schedules(event_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/events/{event_id}/metadata")
-def get_event_metadata(event_id: int, db: Session = Depends(get_db)):
+def get_event_metadata(
+    event_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     event = db.query(Event).filter(
         Event.id == event_id,
         Event.is_active.is_(True),
@@ -220,6 +420,8 @@ def update_event_metadata(
         raise HTTPException(status_code=404, detail="Event not found")
     if event.organizer_id != current_user.id and current_user.role.value != "admin":
         raise HTTPException(status_code=403, detail="Not your event")
+    if event.venue.owner_user_id is not None and event.venue.owner_user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You do not own this venue")
     try:
         get_event_metadata_collection().update_one(
             {"event_id": event_id},
@@ -248,6 +450,9 @@ def create_event(
         raise HTTPException(status_code=404, detail="Event category not found")
     if db.get(Venue, body.venue_id) is None:
         raise HTTPException(status_code=404, detail="Venue not found")
+    venue = db.get(Venue, body.venue_id)
+    if current_user.role.value == "venue_owner" and venue.owner_user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Select a venue you own")
     db.add(event)
     db.commit()
     db.refresh(event)
@@ -267,19 +472,117 @@ def create_schedule(
         raise HTTPException(status_code=404, detail="Event not found")
     if event.organizer_id != current_user.id and current_user.role.value != "admin":
         raise HTTPException(status_code=403, detail="Not your event")
-    schedule = EventSchedule(event_id=event_id, **body.model_dump())
+    if event.venue.owner_user_id is not None and event.venue.owner_user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You do not own this venue")
+    schedule = EventSchedule(
+        event_id=event_id,
+        **body.model_dump(exclude={"section_prices", "ticket_types"}),
+    )
     db.add(schedule)
     db.flush()
+    venue_sections = db.query(VenueSection).filter(VenueSection.venue_id == event.venue_id).all()
+    assigned_sections = [section for section in venue_sections if section.inventory_mode == "assigned"]
+    general_sections = [section for section in venue_sections if section.inventory_mode == "general"]
+    assigned_section_names = {section.name for section in assigned_sections}
+    if set(body.section_prices) - assigned_section_names:
+        raise HTTPException(status_code=422, detail="Section price references an unknown assigned-seat section")
+    if general_sections:
+        general_capacity = sum(section.total_seats for section in general_sections)
+        ticket_capacity = sum(ticket.quantity for ticket in body.ticket_types)
+        if not body.ticket_types or ticket_capacity > general_capacity:
+            raise HTTPException(
+                status_code=422,
+                detail="General-admission ticket quantities must be defined and fit within venue capacity",
+            )
+    elif body.ticket_types:
+        raise HTTPException(status_code=422, detail="This venue has no general-admission sections")
+
     venue_seats = (
-        db.query(Seat)
+        db.query(Seat, VenueSection.name)
         .join(VenueSection, Seat.section_id == VenueSection.id)
-        .filter(VenueSection.venue_id == event.venue_id)
+        .filter(
+            VenueSection.venue_id == event.venue_id,
+            VenueSection.inventory_mode == "assigned",
+        )
         .all()
     )
     db.add_all(
-        EventSeat(schedule_id=schedule.id, seat_id=seat.id, price=body.base_price)
-        for seat in venue_seats
+        EventSeat(
+            schedule_id=schedule.id,
+            seat_id=seat.id,
+            price=body.section_prices.get(section_name, body.base_price),
+        )
+        for seat, section_name in venue_seats
+    )
+    db.add_all(
+        EventTicketType(
+            schedule_id=schedule.id,
+            name=ticket.name,
+            price=ticket.price,
+            quantity=ticket.quantity,
+            sold_count=0,
+            reserved_count=0,
+        )
+        for ticket in body.ticket_types
     )
     db.commit()
     db.refresh(schedule)
     return schedule
+
+
+@router.get("/organizer/schedules/{schedule_id}/inventory")
+def get_schedule_inventory(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_organizer),
+):
+    schedule = (
+        db.query(EventSchedule)
+        .join(Event, Event.id == EventSchedule.event_id)
+        .filter(EventSchedule.id == schedule_id)
+        .first()
+    )
+    if schedule is None:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    if schedule.event.organizer_id != current_user.id and current_user.role.value != "admin":
+        raise HTTPException(status_code=403, detail="Not your event")
+    if (
+        schedule.event.venue.owner_user_id is not None
+        and schedule.event.venue.owner_user_id != current_user.id
+        and current_user.role.value != "admin"
+    ):
+        raise HTTPException(status_code=403, detail="You do not own this venue")
+
+    seat_counts = (
+        db.query(EventSeat.status, func.count(EventSeat.id))
+        .filter(EventSeat.schedule_id == schedule_id)
+        .group_by(EventSeat.status)
+        .all()
+    )
+    ticket_types = (
+        db.query(EventTicketType)
+        .filter(EventTicketType.schedule_id == schedule_id)
+        .order_by(EventTicketType.price, EventTicketType.name)
+        .all()
+    )
+    return {
+        "schedule_id": schedule_id,
+        "event_title": schedule.event.title,
+        "venue_name": schedule.event.venue.name,
+        "venue_capacity": schedule.event.venue.capacity,
+        "assigned_seats": {
+            status.value: count for status, count in seat_counts
+        },
+        "ticket_types": [
+            {
+                "id": ticket.id,
+                "name": ticket.name,
+                "price": float(ticket.price),
+                "capacity": ticket.quantity,
+                "sold": ticket.sold_count,
+                "held": ticket.reserved_count,
+                "available": ticket.quantity - ticket.sold_count - ticket.reserved_count,
+            }
+            for ticket in ticket_types
+        ],
+    }

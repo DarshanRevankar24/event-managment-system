@@ -27,7 +27,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -79,6 +80,14 @@ button:disabled {
   font-size: 13px;
 }
 
+.user-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .status-light {
   width: 9px;
   height: 9px;
@@ -95,6 +104,40 @@ button:disabled {
 main {
   width: min(1120px, 88vw);
   margin: 0 auto;
+}
+
+.auth-gate {
+  width: min(520px, 92vw);
+  min-height: calc(100vh - 150px);
+  display: grid;
+  align-items: center;
+}
+
+.auth-gate-card {
+  padding: clamp(24px, 5vw, 42px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 16px 45px #1822350b;
+}
+
+.auth-gate-card h1 {
+  margin: 0 0 12px;
+  font-size: clamp(30px, 5vw, 42px);
+  letter-spacing: -1.8px;
+}
+
+.auth-gate-card .hero-copy {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.auth-gate-card .auth-form small,
+.organizer-form small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
 }
 
 .hero {
@@ -465,6 +508,62 @@ h1 span {
   gap: 9px;
 }
 
+.ticket-tiers {
+  margin: 18px 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ticket-tier {
+  padding: 13px 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fcfcfe;
+}
+
+.ticket-tier > div,
+.ticket-tier label {
+  display: grid;
+  gap: 5px;
+}
+
+.ticket-tier strong {
+  font-size: 13px;
+}
+
+.ticket-tier span,
+.ticket-tier label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ticket-tier input {
+  width: 76px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.venue-sections {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.venue-sections span {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #f4f2ff;
+  color: var(--accent-dark);
+  font-size: 11px;
+}
+
 .seat {
   width: 64px;
   min-height: 55px;
@@ -565,6 +664,14 @@ h1 span {
   outline-color: var(--accent);
 }
 
+.auth-form input:focus,
+.auth-form select:focus,
+.auth-form textarea:focus,
+.ticket-tier input:focus {
+  outline: 2px solid #c9c0f9;
+  outline-offset: 1px;
+}
+
 .auth-form textarea {
   resize: vertical;
   font: inherit;
@@ -579,7 +686,7 @@ h1 span {
 
 .organizer-forms {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
 }
 
@@ -594,6 +701,94 @@ h1 span {
 .organizer-form h3 {
   margin-bottom: 2px;
   font-size: 16px;
+}
+
+.owner-inventory {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fcfcfe;
+}
+
+.owner-inventory > label {
+  max-width: 460px;
+  display: grid;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.owner-inventory select {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+
+.owner-venue-list {
+  margin-bottom: 18px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.venue-summary-card {
+  padding: 13px;
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+}
+
+.venue-summary-card strong {
+  font-size: 13px;
+}
+
+.venue-summary-card span,
+.venue-summary-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.inventory-summary {
+  margin-top: 16px;
+}
+
+.inventory-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inventory-status span {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #f1f0f8;
+  font-size: 11px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.inventory-summary table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  background: white;
+  font-size: 12px;
+}
+
+.inventory-summary th,
+.inventory-summary td {
+  padding: 9px;
+  border: 1px solid var(--line);
+  text-align: left;
 }
 
 .auth-actions {
@@ -687,6 +882,10 @@ h1 span {
   display: none !important;
 }
 
+.role-hidden {
+  display: none !important;
+}
+
 @media (max-width: 800px) {
   .events-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -748,6 +947,7 @@ h1 span {
 
   .events-grid,
   .schedule-list,
+  .ticket-tiers,
   .organizer-forms {
     grid-template-columns: 1fr;
   }
@@ -758,7 +958,8 @@ h1 span {
 
   .details-section,
   .account-card,
-  .organizer-panel {
+  .organizer-panel,
+  .owner-inventory {
     padding: 17px;
   }
 
@@ -778,5 +979,18 @@ h1 span {
 
   .site-footer {
     flex-direction: column;
+  }
+
+  .user-header {
+    gap: 6px;
+    font-size: 10px;
+  }
+
+  .user-header .button {
+    padding: 7px;
+  }
+
+  .owner-venue-list {
+    grid-template-columns: 1fr;
   }
 }
