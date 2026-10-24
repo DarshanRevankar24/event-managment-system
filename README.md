@@ -60,20 +60,21 @@ The project focuses on both application development and database engineering. In
 - [x] Assigned seating and general-admission ticket tiers with independent prices and caps
 - [x] Owner inventory views for allocated, held, sold, and available tickets
 - [x] Create a booking and reserve available seats
-- [x] Simulated payment success/failure flow
+- [x] Demo checkout that bypasses payment and clearly records no real charge
 - [x] Booking confirmation and booking history
+- [x] Cancel a pending or confirmed booking before its event starts and release its inventory
 - [x] Role-based access for users, organizers, and administrators
 
 ### Planned extensions
 
-- [ ] Booking cancellation and refund records
+- [ ] Refund records and refund processing (cancellation currently releases inventory only)
 - [ ] Waitlist for unavailable events
 - [ ] Coupons and discounts
 - [ ] Ratings and reviews
 - [ ] Organizer dashboards and booking reports
 - [x] Activity logging and flexible event metadata in MongoDB
 
-Payment processing is initially **simulated**. Do not store real card details or payment credentials.
+The customer UI uses a **demo payment bypass**: bookings are confirmed immediately without charging money. The API retains a simulated payment endpoint for testing pending-booking flows. Cancellations release seats or ticket capacity before the event starts; no refund is issued because no real payment is taken.
 
 ## Technology Stack
 
@@ -338,7 +339,7 @@ cd frontend
 python -m http.server 5500
 ```
 
-Open `http://127.0.0.1:5500` in your browser. The frontend calls the API at `http://127.0.0.1:8000`; change `API_BASE_URL` in `frontend/src/js/app.js` if you run the API on another address. Sign in or create an account first, then choose customer or venue owner during signup. Customers can search events, select assigned seats or priced ticket tiers, simulate payment, and review bookings. Venue owners can create a venue profile and layout, publish events/schedules, configure prices and ticket caps, add metadata, and see inventory/sales totals.
+Open `http://127.0.0.1:5500` in your browser. The frontend calls the API at `http://127.0.0.1:8000`; change `API_BASE_URL` in `frontend/src/js/app.js` if you run the API on another address. Sign in or create an account first, then choose customer or venue owner during signup. Customers can search events, select assigned seats or priced ticket tiers, confirm a demo booking without payment, cancel it before the event starts, and review bookings. Venue owners can create a venue profile and layout, publish events/schedules, configure prices and ticket caps, add metadata, and see inventory/sales totals.
 
 For a local demo, `database/seed.sql` creates admin, organizer, and customer accounts whose password is `secret`. These fixed demo credentials are for a local development database only; change or remove them before exposing the application.
 
@@ -350,9 +351,9 @@ A booking must be protected by backend validation and database transactions—no
 2. The backend conditionally updates each requested schedule-specific seat only while its status is `AVAILABLE`.
 3. If every seat is not claimed, the transaction rolls back and the API returns a conflict.
 4. It creates a pending booking and associated booking items in the same transaction.
-5. The application simulates a payment attempt.
-6. On success, the booking becomes confirmed and the seats become booked in the same transaction.
-7. On failure, the booking is marked failed and the seats are released safely.
+5. In the customer UI, demo checkout bypasses payment and confirms the booking while marking seats booked or tickets sold in the same transaction. The API's optional simulated payment endpoint remains available for testing pending, success, and failure behavior.
+6. A customer may cancel a pending or confirmed booking before the event starts; the transaction changes its status and releases held/booked seats or reserved/sold ticket quantities.
+7. No real payment or refund is processed.
 
 ### Concurrency and double-booking prevention
 
@@ -381,7 +382,7 @@ Seat claims use conditional `UPDATE ... WHERE status = AVAILABLE` statements, an
 1. Configure the local `.env` and `atlas-credentials.env`, create a PostgreSQL database, then run `database/schema.sql` once and `database/seed.sql` (existing installations run the migration instead of re-running the schema).
 2. Start FastAPI and the static frontend using the commands in [Running the Application](#running-the-application).
 3. Browse the seeded Bangalore Jazz Night, open a schedule, and inspect the available seats.
-4. Sign up as a customer, select assigned seats or general-admission ticket tiers, and test both simulated payment outcomes.
+4. Sign up as a customer, confirm an assigned-seat or general-admission demo booking without payment, then cancel it before the event starts to verify inventory is released.
 5. Create another account as a venue owner. Register a venue by defining assigned/general sections, create an event and a schedule, set section prices and general-admission ticket tiers, then review sales/availability in the owner dashboard.
 6. Review customer booking history and confirm service connectivity at `/health`.
 
@@ -408,10 +409,11 @@ The current API provides these endpoints:
 | `GET` | `/api/events/{event_id}/metadata` | Read optional MongoDB metadata |
 | `GET` | `/api/schedules/{schedule_id}/seats` | View schedule-specific seat availability |
 | `GET` | `/api/schedules/{schedule_id}/tickets` | View priced ticket tiers and availability |
-| `POST` | `/api/bookings` | Create a booking / claim seats |
+| `POST` | `/api/bookings` | Create a booking / claim seats; `bypass_payment: true` confirms immediately without a charge |
 | `GET` | `/api/bookings/me` | View the authenticated user's bookings |
 | `GET` | `/api/bookings/{booking_id}` | View a booking |
-| `POST` | `/api/bookings/{booking_id}/payment` | Simulate payment outcome |
+| `POST` | `/api/bookings/{booking_id}/cancel` | Cancel before the event starts and release inventory |
+| `POST` | `/api/bookings/{booking_id}/payment` | Simulate a payment outcome or bypass payment for a pending booking |
 | `GET` | `/api/organizer/events/me` | List the organizer's events |
 | `POST` | `/api/organizer/events` | Create an event (organizer role) |
 | `GET` | `/api/organizer/venues/me` | List venues owned by the current owner |
@@ -474,7 +476,7 @@ Keep test data separate from real data. Record expected and actual results in th
 - [x] Configure environment-based settings and database connections
 - [x] Implement event and schedule endpoints
 - [x] Implement authentication and role authorization
-- [x] Implement booking and simulated payment endpoints
+- [x] Implement booking, demo payment bypass, simulated payment, and cancellation endpoints
 - [x] Add validation and automated tests
 
 ### Phase 3 — MongoDB and frontend

@@ -40,7 +40,6 @@ const elements = {
   seatsGrid: document.querySelector("#seatsGrid"),
   ticketTiers: document.querySelector("#ticketTiers"),
   selectionSummary: document.querySelector("#selectionSummary"),
-  paymentOutcome: document.querySelector("#paymentOutcome"),
   bookButton: document.querySelector("#bookButton"),
   authForm: document.querySelector("#authForm"),
   nameField: document.querySelector("#nameField"),
@@ -368,7 +367,10 @@ async function loadBookings() {
       elements.bookingsList.innerHTML = '<p class="muted">No bookings yet. Your next outing starts above.</p>';
       return;
     }
-    elements.bookingsList.innerHTML = bookings.map((booking) => `
+    elements.bookingsList.innerHTML = bookings.map((booking) => {
+      const canCancel = ["PENDING", "CONFIRMED"].includes(booking.status)
+        && booking.items.every((item) => Date.parse(item.schedule_start_time) > Date.now());
+      return `
       <article class="booking-row">
         <div>
           <strong>${escapeHtml(booking.booking_ref)}</strong>
@@ -377,32 +379,51 @@ async function loadBookings() {
         <div class="booking-status">
           <span class="status-pill status-${escapeHtml(booking.status.toLowerCase())}">${escapeHtml(booking.status)}</span>
           ${booking.status === "PENDING"
-            ? `<button class="button button-quiet retry-payment" type="button" data-booking-id="${Number(booking.id)}">Complete payment</button>`
+            ? `<button class="button button-quiet retry-payment" type="button" data-booking-id="${Number(booking.id)}">Confirm demo booking</button>`
+            : ""}
+          ${canCancel
+            ? `<button class="button button-quiet cancel-booking" type="button" data-booking-id="${Number(booking.id)}">Cancel booking</button>`
             : ""}
         </div>
       </article>
-    `).join("");
+    `;
+    }).join("");
   } catch (error) {
     showNotice(error.message, "error");
   }
 }
 
-async function completePayment(bookingId, forceFail) {
+async function completePayment(bookingId) {
   try {
     const booking = await api(`/api/bookings/${bookingId}/payment`, {
       method: "POST",
-      body: JSON.stringify({ method: "simulated", force_fail: forceFail }),
+      body: JSON.stringify({ method: "bypass" }),
     });
     showNotice(
       booking.status === "CONFIRMED"
-        ? `Booking ${booking.booking_ref} confirmed. Have a great time!`
-        : `Payment failed for ${booking.booking_ref}. The seats have been released.`,
+        ? `Booking ${booking.booking_ref} confirmed. Demo payment was bypassed; no money was charged.`
+        : `Booking ${booking.booking_ref} could not be confirmed.`,
       booking.status === "CONFIRMED" ? "success" : "error",
     );
     await loadBookings();
     if (state.selectedScheduleId) {
       await openSchedule(state.selectedScheduleId);
     }
+  } catch (error) {
+    showNotice(error.message, "error");
+    await loadBookings();
+  }
+}
+
+async function cancelBooking(bookingId) {
+  if (!window.confirm("Cancel this booking? The tickets will be released. No refund is issued in this demo.")) {
+    return;
+  }
+  try {
+    const booking = await api(`/api/bookings/${bookingId}/cancel`, { method: "POST" });
+    showNotice(`Booking ${booking.booking_ref} cancelled and its tickets released.`, "success");
+    await loadBookings();
+    if (state.selectedScheduleId) await openSchedule(state.selectedScheduleId);
   } catch (error) {
     showNotice(error.message, "error");
     await loadBookings();
@@ -473,11 +494,17 @@ elements.bookButton.addEventListener("click", async () => {
         ticket_type_quantities: [...state.selectedTicketQuantities.entries()].map(
           ([ticket_type_id, quantity]) => ({ ticket_type_id, quantity }),
         ),
+        bypass_payment: true,
       }),
     });
     state.selectedSeatIds.clear();
     state.selectedTicketQuantities.clear();
-    await completePayment(booking.id, elements.paymentOutcome.value === "failure");
+    showNotice(
+      `Booking ${booking.booking_ref} confirmed. Demo payment was bypassed; no money was charged.`,
+      "success",
+    );
+    await loadBookings();
+    if (state.selectedScheduleId) await openSchedule(state.selectedScheduleId);
   } catch (error) {
     showNotice(error.message, "error");
     if (state.selectedScheduleId) await openSchedule(state.selectedScheduleId);
@@ -574,8 +601,13 @@ elements.signOut.addEventListener("click", () => {
 
 elements.refreshBookings.addEventListener("click", loadBookings);
 elements.bookingsList.addEventListener("click", (event) => {
-  const button = event.target.closest(".retry-payment");
-  if (button) completePayment(Number(button.dataset.bookingId), false);
+  const cancelButton = event.target.closest(".cancel-booking");
+  if (cancelButton) {
+    cancelBooking(Number(cancelButton.dataset.bookingId));
+    return;
+  }
+  const paymentButton = event.target.closest(".retry-payment");
+  if (paymentButton) completePayment(Number(paymentButton.dataset.bookingId));
 });
 
 function parseJsonField(input, label) {

@@ -16,6 +16,8 @@ from app.models import (
     EventCategory,
     EventSchedule,
     EventSeat,
+    EventTicketType,
+    Payment,
     Seat,
     SeatStatus,
     User,
@@ -158,6 +160,159 @@ def test_booking_and_successful_payment_confirm_seats(api):
         headers=headers,
     )
     assert seats_response.json()[0]["status"] == "BOOKED"
+
+
+def test_bypass_booking_confirms_immediately_and_cancel_releases_seat(api):
+    client = api["client"]
+    headers = {"Authorization": f"Bearer {api['token']}"}
+    booking_response = client.post(
+        "/api/bookings",
+        json={"event_seat_ids": [api["event_seat_id"]], "bypass_payment": True},
+        headers=headers,
+    )
+
+    assert booking_response.status_code == 201
+    booking = booking_response.json()
+    assert booking["status"] == "CONFIRMED"
+    assert booking["items"][0]["schedule_start_time"]
+
+    database = api["session_factory"]()
+    payment = database.query(Payment).filter(Payment.booking_id == booking["id"]).one()
+    assert payment.method == "bypass"
+    assert payment.status.value == "SUCCESS"
+    database.close()
+
+    cancelled = client.post(f"/api/bookings/{booking['id']}/cancel", headers=headers)
+    seats = client.get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers=headers,
+    )
+
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+    assert seats.json()[0]["status"] == "AVAILABLE"
+
+
+def test_cancelling_bypass_general_admission_booking_releases_sold_inventory(api):
+    database = api["session_factory"]()
+    ticket = EventTicketType(
+        schedule_id=api["schedule_id"],
+        name="General Admission",
+        price=Decimal("250.00"),
+        quantity=5,
+        reserved_count=0,
+        sold_count=0,
+    )
+    database.add(ticket)
+    database.commit()
+    ticket_id = ticket.id
+    database.close()
+
+    client = api["client"]
+    headers = {"Authorization": f"Bearer {api['token']}"}
+    booking_response = client.post(
+        "/api/bookings",
+        json={
+            "ticket_type_quantities": [{"ticket_type_id": ticket_id, "quantity": 2}],
+            "bypass_payment": True,
+        },
+        headers=headers,
+    )
+    booking = booking_response.json()
+
+    database = api["session_factory"]()
+    ticket = database.get(EventTicketType, ticket_id)
+    assert ticket.sold_count == 2
+    assert ticket.reserved_count == 0
+    database.close()
+
+    cancelled = client.post(f"/api/bookings/{booking['id']}/cancel", headers=headers)
+
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+    database = api["session_factory"]()
+    ticket = database.get(EventTicketType, ticket_id)
+    assert ticket.sold_count == 0
+    assert ticket.reserved_count == 0
+    database.close()
+
+
+def test_cannot_cancel_booking_after_event_starts(api):
+    client = api["client"]
+    headers = {"Authorization": f"Bearer {api['token']}"}
+    booking = client.post(
+        "/api/bookings",
+        json={"event_seat_ids": [api["event_seat_id"]], "bypass_payment": True},
+        headers=headers,
+    ).json()
+    database = api["session_factory"]()
+    database.query(EventSchedule).filter(
+        EventSchedule.id == api["schedule_id"]
+    ).update({EventSchedule.start_time: datetime.now(timezone.utc) - timedelta(minutes=1)})
+    database.commit()
+    database.close()
+
+    response = client.post(f"/api/bookings/{booking['id']}/cancel", headers=headers)
+
+    assert response.status_code == 409
+    assert "before the event starts" in response.json()["detail"]
+    seats = client.get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers=headers,
+    )
+    assert seats.json()[0]["status"] == "BOOKED"
+
+
+def test_pending_booking_can_be_cancelled_and_cannot_be_cancelled_twice(api):
+    client = api["client"]
+    headers = {"Authorization": f"Bearer {api['token']}"}
+    booking = client.post(
+        "/api/bookings",
+        json={"event_seat_ids": [api["event_seat_id"]]},
+        headers=headers,
+    ).json()
+
+    cancelled = client.post(f"/api/bookings/{booking['id']}/cancel", headers=headers)
+    repeated = client.post(f"/api/bookings/{booking['id']}/cancel", headers=headers)
+    seats = client.get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers=headers,
+    )
+
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+    assert repeated.status_code == 409
+    assert seats.json()[0]["status"] == "AVAILABLE"
+
+
+def test_customer_cannot_cancel_another_users_booking(api):
+    database = api["session_factory"]()
+    another_user = User(
+        name="Another Customer",
+        email="another-customer@example.com",
+        hashed_password="unused-in-this-test",
+        role=UserRole.user,
+    )
+    database.add(another_user)
+    database.commit()
+    other_user_id = another_user.id
+    database.close()
+
+    headers = {
+        "Authorization": f"Bearer {create_access_token({'sub': str(other_user_id)})}"
+    }
+    booking = api["client"].post(
+        "/api/bookings",
+        json={"event_seat_ids": [api["event_seat_id"]]},
+        headers={"Authorization": f"Bearer {api['token']}"},
+    ).json()
+
+    response = api["client"].post(
+        f"/api/bookings/{booking['id']}/cancel",
+        headers=headers,
+    )
+
+    assert response.status_code == 403
 
 
 def test_booking_failure_releases_seats(api):

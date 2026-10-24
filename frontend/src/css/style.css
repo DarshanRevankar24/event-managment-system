@@ -606,22 +606,6 @@ h1 span {
   margin: 0 auto 0 0;
 }
 
-.payment-choice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.payment-choice select {
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: white;
-  color: var(--ink);
-}
-
 .account-layout {
   margin: 40px 0 64px;
   display: grid;
@@ -851,7 +835,8 @@ h1 span {
   color: var(--red) !important;
 }
 
-.retry-payment {
+.retry-payment,
+.cancel-booking {
   min-height: 28px;
   padding: 4px 8px;
   font-size: 10px;

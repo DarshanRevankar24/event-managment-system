@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasPath, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, joinedload
 
@@ -113,6 +113,7 @@ class BookingItemOut(BaseModel):
     event_seat_id: int | None
     ticket_type_id: int | None
     schedule_id: int
+    schedule_start_time: datetime = Field(validation_alias=AliasPath("schedule", "start_time"))
     quantity: int
     price_paid: float
 
@@ -141,6 +142,7 @@ class BookingCreate(BaseModel):
 
     event_seat_ids: list[int] = Field(default_factory=list, max_length=10)
     ticket_type_quantities: list[TicketSelection] = Field(default_factory=list, max_length=10)
+    bypass_payment: bool = False
 
     @model_validator(mode="after")
     def validate_inventory_selection(self) -> "BookingCreate":
@@ -156,8 +158,14 @@ class BookingCreate(BaseModel):
 class PaymentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    method: str = Field(default="simulated", pattern="^simulated$")
+    method: str = Field(default="simulated", pattern="^(simulated|bypass)$")
     force_fail: bool = False    # set True to test failure path
+
+    @model_validator(mode="after")
+    def validate_bypass_payment(self) -> "PaymentRequest":
+        if self.method == "bypass" and self.force_fail:
+            raise ValueError("A bypass payment cannot be forced to fail")
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +281,7 @@ def create_booking(
                 EventSeat.id.in_(body.event_seat_ids),
                 EventSeat.status == SeatStatus.available,
             )
-            .values(status=SeatStatus.held)
+            .values(status=SeatStatus.booked if body.bypass_payment else SeatStatus.held)
             .returning(EventSeat.id)
         ).scalars().all()
         if len(claimed_ids) != len(body.event_seat_ids):
@@ -310,7 +318,14 @@ def create_booking(
                     + EventTicketType.sold_count
                     + selection.quantity <= EventTicketType.quantity,
                 )
-                .values(reserved_count=EventTicketType.reserved_count + selection.quantity)
+                .values(
+                    sold_count=EventTicketType.sold_count + selection.quantity
+                    if body.bypass_payment
+                    else EventTicketType.sold_count,
+                    reserved_count=EventTicketType.reserved_count
+                    if body.bypass_payment
+                    else EventTicketType.reserved_count + selection.quantity,
+                )
                 .returning(EventTicketType.id)
             ).scalar_one_or_none()
             if ticket_id is None:
@@ -335,7 +350,7 @@ def create_booking(
         user_id=current_user.id,
         total_amount=total,
         booking_ref=_generate_ref(),
-        status=BookingStatus.pending,
+        status=BookingStatus.confirmed if body.bypass_payment else BookingStatus.pending,
     )
     db.add(booking)
     db.flush()  # get booking.id without committing
@@ -363,6 +378,16 @@ def create_booking(
             )
         )
 
+    if body.bypass_payment:
+        db.add(
+            Payment(
+                booking_id=booking.id,
+                amount=booking.total_amount,
+                method="bypass",
+                status=PaymentStatus.success,
+            )
+        )
+
     db.commit()
     db.refresh(booking)
     log_activity("booking_created", current_user.id, booking.id)
@@ -376,6 +401,101 @@ def my_bookings(
 ):
     """Return all bookings for the authenticated user."""
     return db.query(Booking).filter(Booking.user_id == current_user.id).all()
+
+
+@router.post("/bookings/{booking_id}/cancel", response_model=BookingOut)
+def cancel_booking(
+    booking_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_customer),
+):
+    """Cancel a booking before its event starts and release its inventory."""
+    booking = db.execute(
+        select(Booking).where(Booking.id == booking_id).with_for_update()
+    ).scalar_one_or_none()
+    if booking is None:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    if booking.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if booking.status not in (BookingStatus.pending, BookingStatus.confirmed):
+        raise HTTPException(status_code=409, detail="Booking cannot be cancelled")
+
+    items = db.query(BookingItem).filter(BookingItem.booking_id == booking.id).all()
+    now = datetime.now(timezone.utc)
+    for item in items:
+        schedule = db.get(EventSchedule, item.schedule_id)
+        if schedule is None:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Booking schedule is unavailable")
+        start_time = schedule.start_time
+        if start_time.tzinfo is None:
+            start_time = start_time.replace(tzinfo=timezone.utc)
+        if start_time <= now:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Bookings can only be cancelled before the event starts",
+            )
+
+    original_status = booking.status
+    cancelled_id = db.execute(
+        update(Booking)
+        .where(Booking.id == booking.id, Booking.status == original_status)
+        .values(status=BookingStatus.cancelled)
+        .returning(Booking.id)
+    ).scalar_one_or_none()
+    if cancelled_id is None:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Booking cannot be cancelled")
+
+    for item in items:
+        if item.event_seat_id is not None:
+            expected_status = (
+                SeatStatus.booked
+                if original_status == BookingStatus.confirmed
+                else SeatStatus.held
+            )
+            released = db.execute(
+                update(EventSeat)
+                .where(
+                    EventSeat.id == item.event_seat_id,
+                    EventSeat.status == expected_status,
+                )
+                .values(status=SeatStatus.available)
+                .returning(EventSeat.id)
+            ).scalar_one_or_none()
+            if released is None:
+                db.rollback()
+                raise HTTPException(status_code=409, detail="Booking inventory is no longer available to release")
+        elif item.ticket_type_id is not None:
+            if original_status == BookingStatus.confirmed:
+                released = db.execute(
+                    update(EventTicketType)
+                    .where(
+                        EventTicketType.id == item.ticket_type_id,
+                        EventTicketType.sold_count >= item.quantity,
+                    )
+                    .values(sold_count=EventTicketType.sold_count - item.quantity)
+                    .returning(EventTicketType.id)
+                ).scalar_one_or_none()
+            else:
+                released = db.execute(
+                    update(EventTicketType)
+                    .where(
+                        EventTicketType.id == item.ticket_type_id,
+                        EventTicketType.reserved_count >= item.quantity,
+                    )
+                    .values(reserved_count=EventTicketType.reserved_count - item.quantity)
+                    .returning(EventTicketType.id)
+                ).scalar_one_or_none()
+            if released is None:
+                db.rollback()
+                raise HTTPException(status_code=409, detail="Booking inventory is no longer available to release")
+
+    db.commit()
+    db.refresh(booking)
+    log_activity("booking_cancelled", current_user.id, booking.id)
+    return booking
 
 
 @router.get("/bookings/{booking_id}", response_model=BookingOut)
@@ -421,7 +541,7 @@ def simulate_payment(
         raise HTTPException(status_code=409, detail="Booking is not in PENDING state")
 
     # Simulate payment outcome
-    success = not body.force_fail
+    success = body.method == "bypass" or not body.force_fail
     target_status = BookingStatus.confirmed if success else BookingStatus.failed
     claimed_booking_id = db.execute(
         update(Booking)

@@ -4,7 +4,7 @@ Validation was run locally against both the project's isolated SQLite API-test d
 
 | Check | Result |
 |---|---|
-| Backend API tests (SQLite) | 22 passed |
+| Backend API tests (SQLite) | 27 passed |
 | PostgreSQL concurrent booking attempts for one seat | 1 passed; exactly one request succeeded and the other received HTTP 409 |
 | PostgreSQL integration test when database is unreachable | Skips with a clear reason |
 | Concurrent payment attempts for one pending booking | Exactly one request succeeded; the other received HTTP 409 |
@@ -14,6 +14,8 @@ Validation was run locally against both the project's isolated SQLite API-test d
 | Organizer-created schedule inventory | Venue seats appeared at the configured price |
 | Venue-owner signup and venue ownership | Owner-only venue was created with assigned and general-admission sections |
 | General-admission ticket tiers | Tier prices/capacity enforced; successful checkout updated sold/available totals |
+| Demo payment bypass | Booking confirmed immediately, inventory marked sold/booked, and payment record labeled `bypass` |
+| Booking cancellation | Pending/confirmed bookings cancelled before start and inventory released; repeated, unauthorized, and after-start cancellations rejected |
 | Customer/owner access control | Role-specific APIs and owner inventory endpoints exercised |
 | MongoDB metadata ownership and size validation | Passed with a mocked collection |
 | Frontend JavaScript syntax | `node --check` passed |
@@ -24,7 +26,7 @@ The only test warning is a deprecation warning from the installed Starlette/Test
 
 ## Known limits
 
-- Payment is simulated; there is no real payment gateway.
-- Cancellation/refund workflows, waitlists, coupons, reviews, and organizer analytics are future extensions.
+- The customer UI bypasses payment for the demo; no money is collected. The API's simulated payment endpoint is only for testing.
+- Cancellation releases inventory before an event starts; refunds are not applicable to the no-charge demo. Waitlists, coupons, reviews, and organizer analytics are future extensions.
 - PostgreSQL concurrency coverage verifies competing claims for the same assigned seat. Extend integration coverage for general-admission capacity and production payment-provider behavior before deployment.
 - No production deployment configuration or automated CI pipeline is included.
