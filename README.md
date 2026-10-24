@@ -262,13 +262,13 @@ Run these commands from the repository root; adjust paths if your files are loca
 
 ### 5. Configure MongoDB
 
-Run MongoDB locally or create a database in MongoDB Atlas. Configure the connection string in your local environment file. Create the planned collections when the backend initializes or through MongoDB Compass.
+Run MongoDB locally or create a database in MongoDB Atlas. Configure the connection string in your local environment file. For Atlas credentials, you can put `MONGODB_URI` in the ignored root-level `atlas-credentials.env`; it overrides `MONGODB_URI` from `.env`. Create the planned collections when the backend initializes or through MongoDB Compass.
 
 MongoDB is optional for the earliest database milestone, but should be connected before implementing the planned document-database features.
 
 ### 6. Configure environment variables
 
-Create a local `.env` file based on `.env.example`. Never commit `.env` or real credentials.
+Create a local `.env` file based on `.env.example`. Never commit `.env`, `atlas-credentials.env`, or real credentials.
 
 See [Environment Variables](#environment-variables) for the expected names.
 

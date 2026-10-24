@@ -8,9 +8,13 @@ class Settings(BaseSettings):
     """Application configuration loaded from environment variables / .env file."""
 
     model_config = SettingsConfigDict(
-        env_file=Path(__file__).resolve().parents[3] / ".env",
+        env_file=(
+            Path(__file__).resolve().parents[3] / ".env",
+            Path(__file__).resolve().parents[3] / "atlas-credentials.env",
+        ),
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",
     )
 
     # App
