@@ -2,7 +2,7 @@
 
 A full-stack event discovery and booking platform inspired by services such as BookMyShow and District. Users can explore events, view schedules and seat availability, make bookings, and review their booking history. Organizers can manage events and schedules, while administrators can oversee platform data.
 
-> **Project status:** The core booking MVP and Phase 1–3 roadmap are implemented. Phase 4 includes automated validation and project documentation; PostgreSQL-specific concurrency integration testing remains outstanding.
+> **Project status:** The core booking MVP and Phase 1–4 roadmap are implemented. Automated tests cover both SQLite API behavior and PostgreSQL concurrency for competing seat reservations.
 
 ## Table of Contents
 
@@ -428,8 +428,10 @@ Run the API tests from `backend`:
 
 ```powershell
 $env:PYTEST_DISABLE_PLUGIN_AUTOLOAD = "1"
-..\.venv\Scripts\python.exe -m pytest tests\test_api.py -q
+..\.venv\Scripts\python.exe -m pytest tests\test_api.py tests\test_postgres_concurrency.py -q
 ```
+
+The PostgreSQL concurrency test uses the database configured in the root `.env` file. It skips if PostgreSQL cannot be reached; make sure the server is running and the configured credentials are valid before treating the full validation as complete.
 
 The suite covers:
 

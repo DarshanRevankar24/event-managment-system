@@ -27,7 +27,7 @@ WHERE NOT EXISTS (
 );
 
 INSERT INTO venue_sections (venue_id, name, total_seats)
-SELECT v.id, section.name, section.total_seats
+SELECT v.id, section_seed.name, section_seed.total_seats
 FROM (VALUES
   ('Grand Cinema Hall', 'Front Row', 30),
   ('Grand Cinema Hall', 'Middle', 150),

@@ -1,11 +1,12 @@
 # Validation Record
 
-Validation was run locally against the project's isolated SQLite API-test database. It does not use or mutate the configured PostgreSQL or Atlas databases.
+Validation was run locally against both the project's isolated SQLite API-test database and the configured PostgreSQL database. The PostgreSQL concurrency test creates uniquely named temporary test records and removes them after the run. MongoDB activity logging is mocked by the test.
 
 | Check | Result |
 |---|---|
-| Backend API tests | 18 passed |
-| Concurrent booking attempts for one seat | Exactly one request succeeded; the other received HTTP 409 |
+| Backend API tests (SQLite) | 22 passed |
+| PostgreSQL concurrent booking attempts for one seat | 1 passed; exactly one request succeeded and the other received HTTP 409 |
+| PostgreSQL integration test when database is unreachable | Skips with a clear reason |
 | Concurrent payment attempts for one pending booking | Exactly one request succeeded; the other received HTTP 409 |
 | Expired pending booking | Seat returned to `AVAILABLE`; booking moved to `FAILED` |
 | Inactive event access | Event details, schedules, and seat inventory returned HTTP 404 |
@@ -19,11 +20,11 @@ Validation was run locally against the project's isolated SQLite API-test databa
 | Browser smoke check | API connected; seeded event rendered; event schedule opened and ten seat buttons rendered |
 | Browser screenshot | [`seat-selection.png`](seat-selection.png) |
 
-The only test warning is a deprecation warning from the installed Starlette/TestClient dependency combination. MongoDB metadata tests mock the collection; the local application health check separately confirmed PostgreSQL and Atlas connectivity during browser validation.
+The only test warning is a deprecation warning from the installed Starlette/TestClient dependency combination. MongoDB metadata tests mock the collection; the PostgreSQL concurrency test also mocks MongoDB activity logging so it validates PostgreSQL behavior independently of Atlas connectivity.
 
 ## Known limits
 
 - Payment is simulated; there is no real payment gateway.
 - Cancellation/refund workflows, waitlists, coupons, reviews, and organizer analytics are future extensions.
-- The test concurrency checks use SQLite conditional updates. Run a dedicated PostgreSQL integration test before production deployment.
+- PostgreSQL concurrency coverage verifies competing claims for the same assigned seat. Extend integration coverage for general-admission capacity and production payment-provider behavior before deployment.
 - No production deployment configuration or automated CI pipeline is included.
