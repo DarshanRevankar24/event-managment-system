@@ -388,7 +388,7 @@ Seat claims use conditional `UPDATE ... WHERE status = AVAILABLE` statements, an
 
 The local seed accounts are documented in [Running the Application](#running-the-application). Do not use them outside a local development database.
 
-![Event discovery and seat selection](docs/seat-selection.png)
+
 
 ## API Roadmap
 
