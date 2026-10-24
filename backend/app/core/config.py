@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     # MongoDB
     MONGODB_URI: str = "mongodb://localhost:27017"
     MONGODB_DB: str = "event_booking_logs"
+    BOOKING_HOLD_MINUTES: int = Field(default=15, gt=0)
 
     # Auth / JWT
     SECRET_KEY: str = "replace_with_a_long_random_secret"

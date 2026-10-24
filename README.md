@@ -2,7 +2,7 @@
 
 A full-stack event discovery and booking platform inspired by services such as BookMyShow and District. Users can explore events, view schedules and seat availability, make bookings, and review their booking history. Organizers can manage events and schedules, while administrators can oversee platform data.
 
-> **Project status:** In development. This README describes the planned architecture and features; update the status and feature checklist as implementation progresses.
+> **Project status:** The core booking MVP and Phase 1–3 roadmap are implemented. Phase 4 includes automated validation and project documentation; PostgreSQL-specific concurrency integration testing remains outstanding.
 
 ## Table of Contents
 
@@ -52,15 +52,15 @@ The project focuses on both application development and database engineering. In
 
 ### Minimum viable product (MVP)
 
-- [ ] User registration and login
-- [ ] Browse, search, and filter events
-- [ ] View event details, venues, schedules, and prices
-- [ ] Organizer event and schedule management
-- [ ] Venue sections and seat inventory
-- [ ] Create a booking and reserve available seats
-- [ ] Simulated payment success/failure flow
-- [ ] Booking confirmation and booking history
-- [ ] Role-based access for users, organizers, and administrators
+- [x] User registration and login
+- [x] Browse, search, and filter events
+- [x] View event details, venues, schedules, and prices
+- [x] Organizer event and schedule management
+- [x] Venue sections and seat inventory
+- [x] Create a booking and reserve available seats
+- [x] Simulated payment success/failure flow
+- [x] Booking confirmation and booking history
+- [x] Role-based access for users, organizers, and administrators
 
 ### Planned extensions
 
@@ -69,7 +69,7 @@ The project focuses on both application development and database engineering. In
 - [ ] Coupons and discounts
 - [ ] Ratings and reviews
 - [ ] Organizer dashboards and booking reports
-- [ ] Activity logging and flexible event metadata in MongoDB
+- [x] Activity logging and flexible event metadata in MongoDB
 
 Payment processing is initially **simulated**. Do not store real card details or payment credentials.
 
@@ -77,7 +77,7 @@ Payment processing is initially **simulated**. Do not store real card details or
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| Frontend | HTML, Tailwind CSS, JavaScript | Responsive user interface |
+| Frontend | HTML, CSS, JavaScript | Responsive user interface |
 | Backend | Python, FastAPI | REST API and business logic |
 | Primary database | PostgreSQL | Users, events, schedules, seats, bookings, and payments |
 | Document database | MongoDB | Flexible event metadata and activity logs |
@@ -89,7 +89,7 @@ Payment processing is initially **simulated**. Do not store real card details or
 ```text
 ┌───────────────────────────────┐
 │       Frontend (Web UI)       │
-│     HTML + Tailwind + JS      │
+│       HTML + CSS + JS         │
 └───────────────┬───────────────┘
                 │ HTTP / JSON
                 ▼
@@ -179,9 +179,11 @@ multi-event-booking/
 │   └── queries.sql
 ├── docs/
 │   ├── requirements.md
-│   ├── er-diagram.png
+│   ├── er-diagram.md
 │   ├── dfd.md
-│   └── normalization.md
+│   ├── normalization.md
+│   ├── sql-evidence.sql
+│   └── validation.md
 ├── .env.example
 ├── .gitignore
 └── README.md
@@ -262,13 +264,13 @@ Run these commands from the repository root; adjust paths if your files are loca
 
 ### 5. Configure MongoDB
 
-Run MongoDB locally or create a database in MongoDB Atlas. Configure the connection string in your local environment file. For Atlas credentials, you can put `MONGODB_URI` in the ignored root-level `atlas-credentials.env`; it overrides `MONGODB_URI` from `.env`. Create the planned collections when the backend initializes or through MongoDB Compass.
+Run MongoDB locally or create a database in MongoDB Atlas. Put `MONGODB_URI` in the ignored root-level `atlas-credentials.env` to override the URI in `.env`, or configure it in `.env` directly. The app creates the `event_metadata` and `activity_logs` collections as needed. Metadata endpoints require MongoDB; booking transactions remain in PostgreSQL if MongoDB is unavailable.
 
-MongoDB is optional for the earliest database milestone, but should be connected before implementing the planned document-database features.
+MongoDB is optional for core booking operations. `GET /health` reports its connection separately without making MongoDB a readiness requirement.
 
 ### 6. Configure environment variables
 
-Create a local `.env` file based on `.env.example`. Never commit `.env`, `atlas-credentials.env`, or real credentials.
+Create a local `.env` file based on `.env.example`. The Atlas connection can be kept in `atlas-credentials.env`; when both files define `MONGODB_URI`, the Atlas file wins. Never commit `.env`, `atlas-credentials.env`, or real credentials.
 
 See [Environment Variables](#environment-variables) for the expected names.
 
@@ -290,8 +292,9 @@ POSTGRES_PASSWORD=change_me
 
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DB=event_booking_logs
+BOOKING_HOLD_MINUTES=15
 
-# Set a strong local-only value when authentication is implemented.
+# Set a strong local-only value.
 SECRET_KEY=replace_with_a_long_random_secret
 ```
 
@@ -299,9 +302,10 @@ Adapt the names to match `backend/app/core/config.py`. Do not place real passwor
 
 ## Running the Application
 
-After creating `backend/app/main.py` and configuring the database connections, start the API from the `backend` directory:
+After configuring PostgreSQL and MongoDB, start the API from the `backend` directory:
 
-```bash
+```powershell
+..\.venv\Scripts\Activate.ps1
 uvicorn app.main:app --reload
 ```
 
@@ -311,9 +315,7 @@ Expected local URLs, if using the default configuration:
 - Interactive Swagger documentation: `http://127.0.0.1:8000/docs`
 - ReDoc documentation: `http://127.0.0.1:8000/redoc`
 
-These URLs will work once the FastAPI application and its routes have been implemented.
-
-For an initial health-check endpoint, consider `GET /health`. It should report application status and, if desired, database connectivity without exposing credentials or sensitive system information.
+`GET /health` reports PostgreSQL readiness and MongoDB connectivity without exposing credentials.
 
 ### Run the frontend
 
@@ -324,69 +326,105 @@ cd frontend
 python -m http.server 5500
 ```
 
-Open `http://127.0.0.1:5500` in your browser. The frontend calls the API at `http://127.0.0.1:8000`; change `API_BASE_URL` in `frontend/src/js/app.js` if you run the API on another address. The page supports event search, registration and login, schedule/seat selection, booking history, and simulated payment success or failure. MongoDB is not needed for these flows.
+Open `http://127.0.0.1:5500` in your browser. The frontend calls the API at `http://127.0.0.1:8000`; change `API_BASE_URL` in `frontend/src/js/app.js` if you run the API on another address. The page supports event search/filtering, registration/login, schedule and seat selection, simulated payment, booking history, and organizer event, schedule, and metadata forms.
 
-The current `GET /health` checks PostgreSQL, which is required by the API. MongoDB is optional and is not checked, so the health endpoint remains usable before MongoDB is installed or configured.
+For a local demo, `database/seed.sql` creates admin, organizer, and customer accounts whose password is `secret`. These fixed demo credentials are for a local development database only; change or remove them before exposing the application.
 
 ## Core Booking Workflow
 
 A booking must be protected by backend validation and database transactions—not just by disabling a button in the frontend.
 
 1. The user selects an event schedule and available seats.
-2. The backend begins a PostgreSQL transaction.
-3. It atomically claims the selected schedule-specific seats only if they are still available, or locks the relevant rows before checking and updating them.
-4. It creates a pending booking and associated booking items.
+2. The backend conditionally updates each requested schedule-specific seat only while its status is `AVAILABLE`.
+3. If every seat is not claimed, the transaction rolls back and the API returns a conflict.
+4. It creates a pending booking and associated booking items in the same transaction.
 5. The application simulates a payment attempt.
 6. On success, the booking becomes confirmed and the seats become booked in the same transaction.
 7. On failure, the booking is marked failed and the seats are released safely.
-8. If temporary holds are implemented, expired holds must be released by a controlled expiry process.
 
 ### Concurrency and double-booking prevention
 
 - Enforce uniqueness for each `(schedule_id, seat_id)` inventory record.
 - Use transactions and suitable row locks or conditional updates.
 - Check that the number of seats successfully claimed equals the number requested; otherwise roll back the operation.
-- Make payment/confirmation operations idempotent so retries do not create duplicate confirmations.
+- Prevent duplicate payment processing and confirmation when a pending booking is submitted concurrently.
 - Define and test a hold-expiration policy.
 - Never trust availability data previously shown by the frontend.
 - Add tests in which two concurrent requests attempt to book the same seat; only one should succeed.
 
-The exact SQL and transaction implementation should be documented in the database and backend code.
+Seat claims use conditional `UPDATE ... WHERE status = AVAILABLE` statements and return only the rows successfully claimed. If the full requested set is not claimed, the transaction rolls back. The concurrency regression test verifies that only one of two overlapping requests can claim a seat.
+
+## Project Documentation
+
+- [Requirements and use cases](docs/requirements.md)
+- [ER diagram](docs/er-diagram.md)
+- [Data-flow diagrams](docs/dfd.md)
+- [Normalization notes](docs/normalization.md)
+- [SQL query evidence](docs/sql-evidence.sql)
+- [Validation record and known limits](docs/validation.md)
+- [Seat-selection browser screenshot](docs/seat-selection.png)
+
+## Demo walkthrough
+
+1. Configure the local `.env` and `atlas-credentials.env`, create a PostgreSQL database, then run `database/schema.sql` once and `database/seed.sql`.
+2. Start FastAPI and the static frontend using the commands in [Running the Application](#running-the-application).
+3. Browse the seeded Bangalore Jazz Night, open a schedule, and inspect the available seats.
+4. Register a customer account or sign in with a local demo account, select a seat, and test both simulated payment outcomes.
+5. Sign in as the seeded organizer to create an event, add a schedule (inventory is generated from the venue's existing seats), and edit flexible event metadata.
+6. Review booking status in the account history and confirm service connectivity at `/health`.
+
+The local seed accounts are documented in [Running the Application](#running-the-application). Do not use them outside a local development database.
+
+![Event discovery and seat selection](docs/seat-selection.png)
 
 ## API Roadmap
 
-These are proposed endpoints, not a claim that they are already implemented.
+The current API provides these endpoints:
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/health` | Health check |
+| `GET` | `/api/categories` | List event categories |
+| `GET` | `/api/venues` | List venues |
 | `POST` | `/api/auth/register` | Register a user |
 | `POST` | `/api/auth/login` | Authenticate a user |
+| `GET` | `/api/auth/me` | Current user profile |
 | `GET` | `/api/events` | List and filter events |
 | `GET` | `/api/events/{event_id}` | Event details |
 | `GET` | `/api/events/{event_id}/schedules` | List event schedules |
+| `GET` | `/api/events/{event_id}/metadata` | Read optional MongoDB metadata |
 | `GET` | `/api/schedules/{schedule_id}/seats` | View schedule-specific seat availability |
 | `POST` | `/api/bookings` | Create a booking / claim seats |
 | `GET` | `/api/bookings/me` | View the authenticated user's bookings |
 | `GET` | `/api/bookings/{booking_id}` | View a booking |
 | `POST` | `/api/bookings/{booking_id}/payment` | Simulate payment outcome |
+| `GET` | `/api/organizer/events/me` | List the organizer's events |
 | `POST` | `/api/organizer/events` | Create an event (organizer role) |
 | `POST` | `/api/organizer/events/{event_id}/schedules` | Create a schedule (organizer role) |
+| `PUT` | `/api/organizer/events/{event_id}/metadata` | Save optional MongoDB metadata |
 
-Protect private endpoints with authentication and role-based authorization. Validate all request data using Pydantic schemas and return consistent error responses.
+Private endpoints use bearer-token authentication and role-based authorization. Request data is validated using Pydantic schemas.
 
 ## Testing and Data Integrity
 
-The test plan should cover:
+Run the API tests from `backend`:
+
+```powershell
+$env:PYTEST_DISABLE_PLUGIN_AUTOLOAD = "1"
+..\.venv\Scripts\python.exe -m pytest tests\test_api.py -q
+```
+
+The suite covers:
 
 - User registration, login, and authorization
 - Event creation, listing, filtering, and schedule management
 - Foreign-key and uniqueness constraints
 - Booking available seats successfully
 - Rejecting unavailable or invalid seats
-- Two concurrent users attempting to book the same seat
+- Two concurrent requests attempting to book the same seat
+- Two concurrent requests attempting payment for the same pending booking
 - Payment success, failure, and retry behavior
-- Releasing expired holds and handling cancellations
+- Releasing expired holds
 - Preventing users from viewing or changing another user's bookings
 - API input validation and expected HTTP status codes
 
@@ -404,39 +442,40 @@ Keep test data separate from real data. Record expected and actual results in th
 
 ### Phase 1 — Design and database
 
-- [ ] Finalize requirements and use cases
-- [ ] Review the ER diagram and relational schema
-- [ ] Create PostgreSQL tables and constraints
-- [ ] Insert sample users, events, venues, schedules, and seats
-- [ ] Write and test important SQL queries
-- [ ] Implement and test the core booking transaction
+- [x] Finalize requirements and use cases
+- [x] Review the ER diagram and relational schema
+- [x] Create PostgreSQL tables and constraints
+- [x] Insert sample users, events, venues, schedules, and seats
+- [x] Write SQL query evidence
+- [x] Implement and test the core booking transaction
 
 ### Phase 2 — Backend APIs
 
-- [ ] Set up the FastAPI application structure
-- [ ] Configure environment-based settings and database connections
-- [ ] Implement event and schedule endpoints
-- [ ] Implement authentication and role authorization
-- [ ] Implement booking and simulated payment endpoints
-- [ ] Add validation, consistent errors, and automated tests
+- [x] Set up the FastAPI application structure
+- [x] Configure environment-based settings and database connections
+- [x] Implement event and schedule endpoints
+- [x] Implement authentication and role authorization
+- [x] Implement booking and simulated payment endpoints
+- [x] Add validation and automated tests
 
 ### Phase 3 — MongoDB and frontend
 
-- [ ] Store flexible event metadata in MongoDB
-- [ ] Add appropriate activity logs
-- [ ] Build event discovery and details pages
-- [ ] Build schedule and seat-selection UI
-- [ ] Build checkout, booking confirmation, and booking history
-- [ ] Integrate frontend and backend
+- [x] Store flexible event metadata in MongoDB
+- [x] Add appropriate activity logs
+- [x] Build event discovery and details pages
+- [x] Build schedule and seat-selection UI
+- [x] Build checkout, booking confirmation, and booking history
+- [x] Integrate frontend and backend
 
 ### Phase 4 — Validation and submission
 
-- [ ] Test concurrent booking attempts
-- [ ] Verify constraints, rollback behavior, and payment failure handling
-- [ ] Add sample data and repeatable setup instructions
-- [ ] Prepare ER diagram, DFD, normalization, SQL query evidence, and screenshots
-- [ ] Record limitations and possible future improvements
-- [ ] Complete README and demonstration walkthrough
+- [x] Test concurrent booking and payment attempts
+- [x] Verify core booking rollback and payment failure behavior
+- [x] Add sample data and setup instructions
+- [x] Prepare ER diagram, DFD, normalization, and SQL query evidence
+- [x] Record limitations and future improvements
+- [x] Complete README and demonstration walkthrough
+- [x] Save a browser screenshot for project submission
 
 ## Contribution Guidelines
 
@@ -485,7 +524,7 @@ Review the ignore rules before committing to ensure that required project files 
 - [MongoDB Documentation](https://www.mongodb.com/docs/)
 - [SQLAlchemy Documentation](https://docs.sqlalchemy.org/)
 - [Pydantic Documentation](https://docs.pydantic.dev/)
-- [Tailwind CSS Documentation](https://tailwindcss.com/docs)
+- [MDN CSS Documentation](https://developer.mozilla.org/docs/Web/CSS)
 - [Git Documentation](https://git-scm.com/doc)
 
 ---

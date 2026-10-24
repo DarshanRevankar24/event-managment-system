@@ -1,5 +1,8 @@
 from pymongo import MongoClient
-from pymongo.errors import ConnectionFailure
+from datetime import datetime, timezone
+import logging
+
+from pymongo.errors import PyMongoError
 
 from app.core.config import settings
 
@@ -9,6 +12,7 @@ from app.core.config import settings
 # ---------------------------------------------------------------------------
 
 _client: MongoClient | None = None
+logger = logging.getLogger(__name__)
 
 
 def get_mongo_client() -> MongoClient:
@@ -45,5 +49,20 @@ def check_mongo() -> bool:
     try:
         get_mongo_client().admin.command("ping")
         return True
-    except ConnectionFailure:
+    except PyMongoError:
         return False
+
+
+def log_activity(action: str, user_id: int, booking_id: int) -> None:
+    """Persist a non-sensitive booking audit event without affecting PostgreSQL transactions."""
+    try:
+        get_activity_logs_collection().insert_one(
+            {
+                "action": action,
+                "user_id": user_id,
+                "booking_id": booking_id,
+                "created_at": datetime.now(timezone.utc),
+            }
+        )
+    except PyMongoError:
+        logger.exception("Could not persist MongoDB activity event: %s", action)
