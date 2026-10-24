@@ -557,4 +557,4 @@ Review the ignore rules before committing to ensure that required project files 
 - **Status:** In development
 - **Primary focus:** Database design, reliable booking transactions, and full-stack integration
 
-*Update this README as features are implemented. Keep the setup instructions, screenshots, schema, and API list aligned with the actual repository.*
+
