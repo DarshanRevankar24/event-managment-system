@@ -35,6 +35,7 @@ class EventOut(BaseModel):
     id: int
     title: str
     description: Optional[str]
+    banner_color: Optional[str] = None
     is_active: bool
     created_at: datetime
     category_id: int
@@ -49,6 +50,7 @@ class EventCreate(BaseModel):
 
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = Field(default=None, max_length=10000)
+    banner_color: Optional[str] = Field(default=None, max_length=20)
     category_id: int = Field(gt=0)
     venue_id: int = Field(gt=0)
 
@@ -72,6 +74,8 @@ class VenueCreate(BaseModel):
     city: str = Field(min_length=1, max_length=100)
     capacity: int = Field(gt=0, le=10000)
     layout_description: Optional[str] = Field(default=None, max_length=5000)
+    banner_color: Optional[str] = Field(default=None, max_length=20)
+    image_url: Optional[str] = Field(default=None, max_length=1000)
     sections: list[VenueSectionCreate] = Field(min_length=1, max_length=50)
 
     @field_validator("name", "address", "city")
@@ -186,6 +190,8 @@ class VenueOut(BaseModel):
     venue_type: str
     capacity: Optional[int]
     layout_description: Optional[str]
+    banner_color: Optional[str] = None
+    image_url: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -228,6 +234,8 @@ def get_venue_details(
         "city": venue.city,
         "capacity": venue.capacity,
         "layout_description": venue.layout_description,
+        "banner_color": venue.banner_color,
+        "image_url": venue.image_url,
         "sections": [
             {
                 "id": section.id,
@@ -271,6 +279,8 @@ def create_venue(
         city=body.city,
         capacity=body.capacity,
         layout_description=body.layout_description,
+        banner_color=body.banner_color,
+        image_url=body.image_url,
         owner_user_id=current_user.id,
     )
     db.add(venue)

@@ -172,6 +172,70 @@ class PaymentRequest(BaseModel):
 # Routes
 # ---------------------------------------------------------------------------
 
+@router.get("/schedules/{schedule_id}/seats/count")
+def get_schedule_seat_count(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return seat counts by status for real-time capacity display."""
+    schedule_exists = (
+        db.query(EventSchedule.id)
+        .join(Event, Event.id == EventSchedule.event_id)
+        .filter(
+            EventSchedule.id == schedule_id,
+            Event.is_active.is_(True),
+        )
+        .first()
+    )
+    if schedule_exists is None:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+
+    rows = (
+        db.query(EventSeat.status, func.count(EventSeat.id))
+        .filter(EventSeat.schedule_id == schedule_id)
+        .group_by(EventSeat.status)
+        .all()
+    )
+    counts = {status.value: count for status, count in rows}
+    available = counts.get("AVAILABLE", 0)
+    held = counts.get("HELD", 0)
+    booked = counts.get("BOOKED", 0)
+    return {
+        "available": available,
+        "held": held,
+        "booked": booked,
+        "total": available + held + booked,
+    }
+
+
+@router.get("/schedules/{schedule_id}/seats/status")
+def get_schedule_seat_statuses(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Lightweight polling endpoint: returns {seat_id: status} map for the schedule."""
+    schedule_exists = (
+        db.query(EventSchedule.id)
+        .join(Event, Event.id == EventSchedule.event_id)
+        .filter(
+            EventSchedule.id == schedule_id,
+            Event.is_active.is_(True),
+        )
+        .first()
+    )
+    if schedule_exists is None:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    _expire_pending_bookings(db, schedule_id)
+    rows = (
+        db.query(EventSeat.id, EventSeat.status)
+        .filter(EventSeat.schedule_id == schedule_id)
+        .all()
+    )
+    return {str(seat_id): status.value for seat_id, status in rows}
+
+
 @router.get("/schedules/{schedule_id}/seats")
 def list_schedule_seats(
     schedule_id: int,

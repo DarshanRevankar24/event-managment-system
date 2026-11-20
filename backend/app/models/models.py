@@ -98,6 +98,8 @@ class Venue(Base):
     capacity: Mapped[int | None] = mapped_column(Integer)
     venue_type: Mapped[str] = mapped_column(String(40), nullable=False, default="other")
     layout_description: Mapped[str | None] = mapped_column(Text)
+    banner_color: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     owner_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
     sections: Mapped[list["VenueSection"]] = relationship("VenueSection", back_populates="venue")
@@ -137,6 +139,7 @@ class Event(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    banner_color: Mapped[str | None] = mapped_column(String(20), nullable=True)
     category_id: Mapped[int] = mapped_column(ForeignKey("event_categories.id"), nullable=False)
     venue_id: Mapped[int] = mapped_column(ForeignKey("venues.id"), nullable=False)
     organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
