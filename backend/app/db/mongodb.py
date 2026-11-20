@@ -16,10 +16,20 @@ logger = logging.getLogger(__name__)
 
 
 def get_mongo_client() -> MongoClient:
-    """Returns the shared MongoClient, creating it on first call."""
+    """Returns the shared MongoClient, creating it on first call.
+
+    serverSelectionTimeoutMS=3000  — fail fast when Atlas is unreachable so
+    API endpoints return a 503 quickly instead of hanging for 30+ seconds.
+    connectTimeoutMS / socketTimeoutMS guard individual socket ops.
+    """
     global _client
     if _client is None:
-        _client = MongoClient(settings.MONGODB_URI)
+        _client = MongoClient(
+            settings.MONGODB_URI,
+            serverSelectionTimeoutMS=3000,
+            connectTimeoutMS=3000,
+            socketTimeoutMS=5000,
+        )
     return _client
 
 

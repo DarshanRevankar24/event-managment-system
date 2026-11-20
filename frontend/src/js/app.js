@@ -271,24 +271,24 @@ async function openEventSheet(eventId) {
     $("sheetEventVenue").textContent  =
       venueData ? `${venueData.name} · ${venueData.city}` : "";
 
-    // Description + category
+    // Description + category (fully isolated — must never throw to outer catch)
     const descEl = $("sheetEventDesc");
     if (descEl) descEl.textContent = event.description || "";
     const catEl = $("sheetEventCategory");
     if (catEl) {
-      try {
-        const cats = await api("/api/categories").catch(() => []);
-        const cat  = cats.find(c => c.id === event.category_id);
+      api("/api/categories").then(cats => {
+        const cat = cats.find(c => c.id === event.category_id);
         catEl.textContent = cat ? cat.name : "";
-      } catch {}
+      }).catch(() => {});
     }
 
-    // Metadata
-    let meta = {};
-    try { meta = (await api(`/api/events/${eventId}/metadata`)).metadata; } catch {}
-    $("sheetEventMeta").innerHTML = Object.entries(meta).map(([k,v]) =>
-      `<span class="meta-chip"><strong>${esc(k.replace(/_/g," "))}:</strong> ${esc(String(v))}</span>`
-    ).join("");
+    // Metadata (fully isolated — must never throw to outer catch)
+    api(`/api/events/${eventId}/metadata`).then(r => {
+      const meta = r.metadata || {};
+      $("sheetEventMeta").innerHTML = Object.entries(meta).map(([k,v]) =>
+        `<span class="meta-chip"><strong>${esc(k.replace(/_/g," "))}:</strong> ${esc(String(v))}</span>`
+      ).join("");
+    }).catch(() => { $("sheetEventMeta").innerHTML = ""; });
 
     // Schedules
     if (!schedules.length) {
