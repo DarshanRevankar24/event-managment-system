@@ -251,13 +251,12 @@ async function openEventSheet(eventId) {
   $("sheetSeatCount").hidden = true;
 
   try {
-    const [event, schedules, venue] = await Promise.all([
+    const [event, schedules] = await Promise.all([
       api(`/api/events/${eventId}`),
       api(`/api/events/${eventId}/schedules`),
-      api(`/api/venues/${0}`).catch(() => null), // placeholder, we get venue_id from event
     ]);
 
-    // fetch real venue
+    // fetch venue by venue_id from the event
     const venueData = await api(`/api/venues/${event.venue_id}`).catch(() => null);
     state.selectedEvent = event;
     state.selectedVenue = venueData;
@@ -269,6 +268,18 @@ async function openEventSheet(eventId) {
     $("sheetEventTitle").textContent  = event.title;
     $("sheetEventVenue").textContent  =
       venueData ? `${venueData.name} · ${venueData.city}` : "";
+
+    // Description + category
+    const descEl = $("sheetEventDesc");
+    if (descEl) descEl.textContent = event.description || "";
+    const catEl = $("sheetEventCategory");
+    if (catEl) {
+      try {
+        const cats = await api("/api/categories").catch(() => []);
+        const cat  = cats.find(c => c.id === event.category_id);
+        catEl.textContent = cat ? cat.name : "";
+      } catch {}
+    }
 
     // Metadata
     let meta = {};
@@ -282,7 +293,7 @@ async function openEventSheet(eventId) {
       $("sheetSchedules").innerHTML = `<p class="text-muted text-sm">No sessions available yet.</p>`;
     } else {
       $("sheetSchedules").innerHTML = schedules.map(s => `
-        <button class="schedule-btn" data-schedule-id="${s.id}" type="button">
+        <button class="schedule-btn" data-schedule-id="${s.id}" data-start-time="${s.start_time}" type="button">
           <span class="schedule-date">${new Date(s.start_time).toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}</span>
           <span class="schedule-time">${new Date(s.start_time).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</span>
           <span class="schedule-price">${fmt(s.base_price)}</span>
@@ -301,11 +312,28 @@ $("sheetSchedules").addEventListener("click", async e => {
   document.querySelectorAll(".schedule-btn").forEach(b => b.classList.remove("schedule-btn-active"));
   btn.classList.add("schedule-btn-active");
   const scheduleId = Number(btn.dataset.scheduleId);
-  const sched = { id: scheduleId, start_time: btn.querySelector(".schedule-date").textContent };
+  const sched = { id: scheduleId, start_time: btn.dataset.startTime };
   state.selectedSchedule = sched;
   $("sheetBookNow").disabled = false;
   $("sheetSeatCount").hidden = false;
-  $("sheetSeatCountNum").textContent = "0";
+  // Show seat count for selected schedule
+  api(`/api/schedules/${scheduleId}/seats/count`).then(cnt => {
+    if ($("sheetSeatCountNum")) $("sheetSeatCountNum").textContent = cnt.available ?? 0;
+  }).catch(() => {});
+  // Show section prices
+  const pricePanel = $("sheetSectionPrices");
+  const priceList  = $("sheetPriceList");
+  api(`/api/schedules/${scheduleId}/seats`).then(seats => {
+    if (!seats.length || !pricePanel || !priceList) return;
+    const sections = {};
+    for (const s of seats) {
+      if (!sections[s.section_name]) sections[s.section_name] = s.price;
+    }
+    priceList.innerHTML = Object.entries(sections).map(([sec, pr]) =>
+      `<span class="price-chip"><strong>${esc(sec)}</strong> ${fmt(pr)}</span>`
+    ).join("");
+    pricePanel.hidden = Object.keys(sections).length === 0;
+  }).catch(() => {});
 });
 
 $("sheetBookNow").addEventListener("click", () => {
@@ -340,6 +368,8 @@ async function openBookingModal(scheduleId) {
 
   $("seatMapContainer").innerHTML =
     `<p class="text-muted text-sm" style="padding:2rem">Loading seat map…</p>`;
+  const sub = $("seatMapSubtitle");
+  if (sub && state.selectedEvent) sub.textContent = state.selectedEvent.title;
   $("ticketTiersPanel").hidden = true;
 
   try {
@@ -499,7 +529,8 @@ $("seatMapContainer").addEventListener("click", e => {
   if (!btn || btn.disabled) return;
   const id   = Number(btn.dataset.seatId);
   const seat = state.seatById.get(id);
-  if (!seat || seat.status !== "AVAILABLE") return;
+  if (!seat) return;
+  if (seat.status !== "AVAILABLE" && !state.selectedSeatIds.has(id)) return;
 
   if (state.selectedSeatIds.has(id)) {
     state.selectedSeatIds.delete(id);
@@ -969,7 +1000,10 @@ $("sectionBuilderList").addEventListener("input", e => {
   const idx   = Number(row.dataset.idx);
   const field = e.target.dataset.field;
   if (!field) return;
-  sectionDefs[idx][field] = field === "capacity" ? Number(e.target.value) : e.target.value;
+  let val = e.target.value;
+  if (field === "capacity") val = Number(val);
+  else if (field === "row_prefix") val = val.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2) || "A";
+  sectionDefs[idx][field] = val;
   updateSectionsJson();
   renderVenuePreview();
 });
@@ -1025,7 +1059,23 @@ function renderVenuePreview() {
 $("venueForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (!sectionDefs.length) { toast("Add at least one section.", "error"); return; }
+  // Validate sections locally before sending
+  for (const s of sectionDefs) {
+    if (!s.name.trim()) { toast("Every section needs a name.", "error"); return; }
+    if (!s.capacity || s.capacity < 1) { toast("Section capacity must be ≥ 1.", "error"); return; }
+    if (!/^[A-Z]{1,2}$/.test(s.row_prefix)) { toast("Row prefix must be 1-2 uppercase letters.", "error"); return; }
+  }
+  const names = sectionDefs.map(s => s.name.trim().toLowerCase());
+  if (new Set(names).size !== names.length) { toast("Section names must be unique.", "error"); return; }
   const totalCap = sectionDefs.reduce((s,d) => s + (Number(d.capacity)||0), 0);
+  // Build clean payload with only fields the backend expects
+  const cleanSections = sectionDefs.map(s => ({
+    name: s.name.trim(),
+    capacity: Number(s.capacity),
+    inventory_mode: s.inventory_mode,
+    seats_per_row: Number(s.seats_per_row) || 10,
+    row_prefix: s.row_prefix.toUpperCase(),
+  }));
   try {
     await api("/api/organizer/venues", {
       method: "POST",
@@ -1036,7 +1086,7 @@ $("venueForm").addEventListener("submit", async e => {
         city: $("venueCity").value.trim(),
         layout_description: $("venueLayout").value.trim() || null,
         capacity: totalCap,
-        sections: sectionDefs,
+        sections: cleanSections,
       }),
     });
     $("venueForm").reset();
