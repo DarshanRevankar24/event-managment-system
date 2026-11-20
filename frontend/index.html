@@ -1,247 +1,577 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#101827">
-    <title>Gather — Event bookings</title>
-    <link rel="stylesheet" href="src/css/style.css">
-    <script src="src/js/app.js" defer></script>
-  </head>
-  <body>
-    <header class="site-header">
-      <a class="brand" href="#" aria-label="Gather home"><span class="brand-mark">G</span> gather</a>
-      <div class="api-indicator"><span id="apiLight" class="status-light"></span><span id="apiStatus">Connecting to API…</span></div>
-      <div id="userHeader" class="user-header" hidden>
-        <span id="userIdentity"></span>
-        <button id="signOut" class="button button-quiet" type="button">Sign out</button>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f0f1a">
+  <title>Gather — Event Bookings</title>
+  <link rel="stylesheet" href="src/css/style.css">
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════
+     TOAST CONTAINER
+═══════════════════════════════════════════════════════ -->
+<div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+<!-- ═══════════════════════════════════════════════════════
+     NAVBAR
+═══════════════════════════════════════════════════════ -->
+<header class="navbar" id="navbar">
+  <div class="navbar-inner">
+    <a class="brand" href="#" aria-label="Gather home" id="brandLink">
+      <span class="brand-mark">G</span>
+      <span class="brand-name">gather</span>
+    </a>
+
+    <nav class="nav-links" id="navLinks">
+      <a href="#" class="nav-link" id="navHome">Home</a>
+      <a href="#" class="nav-link" id="navBookings">My Bookings</a>
+      <a href="#" class="nav-link owner-only" id="navDashboard" hidden>Dashboard</a>
+    </nav>
+
+    <div class="navbar-right">
+      <div class="api-pill" id="apiPill">
+        <span class="api-dot" id="apiDot"></span>
+        <span id="apiLabel">Connecting…</span>
       </div>
-    </header>
+      <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark mode" title="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <div class="user-chip" id="userChip" hidden>
+        <span class="user-avatar" id="userAvatar">U</span>
+        <span class="user-name" id="userName"></span>
+        <button class="btn btn-ghost btn-sm" id="signOutBtn" type="button">Sign out</button>
+      </div>
+      <button class="hamburger" id="hamburger" aria-label="Menu" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </div>
+</header>
 
-    <main id="authGate" class="auth-gate">
-      <section class="auth-gate-card">
-        <p class="eyebrow">Welcome to Gather</p>
-        <h1 id="authGateHeading">Sign in to continue</h1>
-        <p class="hero-copy">Book an experience or manage your venue from one account.</p>
-        <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-        <form id="authForm" class="auth-form">
-          <label id="nameField" hidden>
-            Your name
-            <input id="nameInput" name="name" autocomplete="name">
-          </label>
-          <label>
-            Email
-            <input id="emailInput" name="email" type="email" autocomplete="email" required>
-          </label>
-          <label>
-            Password
-            <input id="passwordInput" name="password" type="password" autocomplete="current-password" minlength="8" required>
-            <small>Use at least 8 characters.</small>
-          </label>
-          <label id="roleField" hidden>
-            I want to use Gather as
-            <select id="accountRole" name="role">
-              <option value="user">Customer — discover and book events</option>
-              <option value="venue_owner">Venue owner — list venues and manage ticket sales</option>
-            </select>
-          </label>
-          <label id="businessNameField" hidden>
-            Business or owner name
-            <input id="businessNameInput" name="business_name" maxlength="200" autocomplete="organization">
-          </label>
-          <label id="phoneField" hidden>
-            Contact phone
-            <input id="phoneInput" name="phone" type="tel" maxlength="30" autocomplete="tel">
-          </label>
-          <div class="auth-actions">
-            <button id="authSubmit" class="button button-primary" type="submit">Sign in</button>
-            <button id="toggleAuth" class="button button-quiet" type="button">Create account</button>
-          </div>
-        </form>
-      </section>
-    </main>
+<!-- ═══════════════════════════════════════════════════════
+     AUTH GATE
+═══════════════════════════════════════════════════════ -->
+<main id="authGate" class="auth-gate">
+  <div class="auth-bg"></div>
+  <section class="auth-card glass">
+    <div class="auth-logo">
+      <span class="brand-mark brand-mark-lg">G</span>
+      <h1 id="authHeading">Sign in to Gather</h1>
+      <p class="text-muted">Book experiences or manage your venue.</p>
+    </div>
+    <form id="authForm" class="form-stack" novalidate>
+      <div id="nameField" class="form-group" hidden>
+        <label class="form-label" for="nameInput">Your name</label>
+        <input id="nameInput" class="form-input" name="name" autocomplete="name" placeholder="Jane Smith">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="emailInput">Email</label>
+        <input id="emailInput" class="form-input" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="passwordInput">Password</label>
+        <input id="passwordInput" class="form-input" name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="8+ characters">
+      </div>
+      <div id="roleField" class="form-group" hidden>
+        <label class="form-label" for="accountRole">I want to use Gather as</label>
+        <select id="accountRole" class="form-select" name="role">
+          <option value="user">Customer — discover and book events</option>
+          <option value="venue_owner">Venue owner — list venues and manage ticket sales</option>
+        </select>
+      </div>
+      <div id="businessNameField" class="form-group" hidden>
+        <label class="form-label" for="businessNameInput">Business or owner name</label>
+        <input id="businessNameInput" class="form-input" name="business_name" maxlength="200" autocomplete="organization" placeholder="Acme Events Ltd.">
+      </div>
+      <div id="phoneField" class="form-group" hidden>
+        <label class="form-label" for="phoneInput">Contact phone</label>
+        <input id="phoneInput" class="form-input" name="phone" type="tel" maxlength="30" autocomplete="tel" placeholder="+91 98765 43210">
+      </div>
+      <div class="auth-actions">
+        <button id="authSubmit" class="btn btn-primary btn-full" type="submit">Sign in</button>
+        <button id="toggleAuth" class="btn btn-ghost btn-full" type="button">Create account</button>
+      </div>
+    </form>
+  </section>
+</main>
 
-    <main id="appMain" hidden>
-      <section class="hero">
+<!-- ═══════════════════════════════════════════════════════
+     MAIN APP (shown after auth)
+═══════════════════════════════════════════════════════ -->
+<main id="appMain" hidden>
+
+  <!-- ─── CUSTOMER VIEW ─── -->
+  <div id="customerView">
+
+    <!-- HERO -->
+    <section class="hero customer-only">
+      <div class="hero-content">
         <p class="eyebrow">Make a day of it</p>
-        <h1>Find your <span>next experience.</span></h1>
-        <p class="hero-copy">Discover local events, choose your seats, and book in a few clicks.</p>
-        <form id="searchForm" class="search-bar">
-          <label class="visually-hidden" for="searchInput">Search events</label>
-          <input id="searchInput" name="search" type="search" placeholder="Search events">
-          <label class="visually-hidden" for="cityInput">Filter by city</label>
-          <input id="cityInput" name="city" type="search" placeholder="City">
-          <label class="visually-hidden" for="categoryFilter">Filter by category</label>
-          <select id="categoryFilter" name="category_id">
-            <option value="">All categories</option>
-          </select>
-          <button class="button button-primary" type="submit">Find events</button>
-        </form>
-      </section>
+        <h1>Find your <span class="gradient-text">next experience.</span></h1>
+        <p class="hero-sub">Discover local events, choose your seats, and book in a few clicks.</p>
 
-      <div id="appNotice" class="notice" role="status" aria-live="polite" hidden></div>
-
-      <section class="content-section customer-view" aria-labelledby="eventsHeading">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">The good stuff</p>
-            <h2 id="eventsHeading">Explore events</h2>
-          </div>
-          <button id="refreshEvents" class="button button-quiet" type="button">Refresh</button>
-        </div>
-        <div id="eventsGrid" class="events-grid">
-          <p class="muted">Loading events…</p>
-        </div>
-      </section>
-
-      <section id="eventDetails" class="content-section details-section customer-view" aria-labelledby="detailsHeading" hidden>
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Your evening, your way</p>
-            <h2 id="detailsHeading">Choose a session</h2>
-          </div>
-          <button id="closeDetails" class="button button-quiet" type="button">Close</button>
-        </div>
-        <div id="selectedEvent" class="selected-event"></div>
-        <div id="eventMetadataDisplay" class="event-metadata"></div>
-        <div id="schedules" class="schedule-list"></div>
-        <div id="seatPicker" class="seat-picker" hidden>
-          <div class="seat-heading">
-            <div>
-              <h3>Pick your seats</h3>
-              <p class="muted">Choose available seats for this session.</p>
-            </div>
-            <div class="seat-legend"><span></span> Available <span class="legend-booked"></span> Unavailable</div>
-          </div>
-          <div id="ticketTiers" class="ticket-tiers"></div>
-          <div id="seatsGrid" class="seats-grid"></div>
-          <div class="checkout-bar">
-            <p id="selectionSummary" class="muted">No seats selected</p>
-            <p class="muted">Demo checkout: payment is bypassed; no money is charged.</p>
-            <button id="bookButton" class="button button-primary" type="button" disabled>Confirm demo booking</button>
+        <!-- Search bar -->
+        <div class="search-wrapper">
+          <div class="search-bar">
+            <span class="search-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </span>
+            <input id="searchInput" class="search-input" type="search" placeholder="Search events, artists, venues…" autocomplete="off">
+            <div class="search-divider"></div>
+            <input id="cityInput" class="search-input city-input" type="search" placeholder="City" autocomplete="off">
+            <button class="btn btn-primary search-btn" id="searchBtn" type="button">Search</button>
           </div>
         </div>
-      </section>
 
-      <div class="account-layout customer-view">
-        <section class="account-card history-card" aria-labelledby="historyHeading">
-          <div class="section-heading compact-heading">
-            <div>
-              <p class="eyebrow">A little something to look forward to</p>
-              <h2 id="historyHeading">Your bookings</h2>
-            </div>
-            <button id="refreshBookings" class="button button-quiet" type="button" hidden>Refresh</button>
-          </div>
-          <div id="bookingsList" class="bookings-list"><p class="muted">Sign in to see your bookings.</p></div>
-        </section>
+        <!-- Category pills -->
+        <div class="category-pills" id="categoryPills">
+          <button class="pill pill-active" data-category="">All</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- EVENTS GRID -->
+    <section class="section customer-only" id="eventsSection" aria-labelledby="eventsHeading">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">The good stuff</p>
+          <h2 id="eventsHeading">Explore events</h2>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="refreshEvents" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          Refresh
+        </button>
+      </div>
+      <div id="eventsGrid" class="events-grid">
+        <!-- skeletons injected by JS -->
+      </div>
+    </section>
+
+    <!-- BOOKINGS (customer) -->
+    <section class="section customer-only" id="bookingsSection" aria-labelledby="bookingsHeading">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">A little something to look forward to</p>
+          <h2 id="bookingsHeading">Your bookings</h2>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="refreshBookings" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          Refresh
+        </button>
+      </div>
+      <div id="bookingsList" class="bookings-list">
+        <p class="text-muted">Sign in to see your bookings.</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- ─── ORGANIZER DASHBOARD ─── -->
+  <div id="organizerView" hidden>
+    <section class="section">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">Organizer tools</p>
+          <h2>Your Dashboard</h2>
+        </div>
       </div>
 
-      <section id="organizerPanel" class="content-section organizer-panel owner-view" aria-labelledby="organizerHeading" hidden>
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Organizer tools</p>
-            <h2 id="organizerHeading">Manage your events</h2>
+      <!-- Dashboard tabs -->
+      <div class="tab-bar" role="tablist">
+        <button class="tab-btn tab-active" role="tab" aria-selected="true" data-tab="venues">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          Venue
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="events">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          Events
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="schedules">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Schedules
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="inventory">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          Inventory
+        </button>
+      </div>
+
+      <!-- TAB: Venue -->
+      <div class="tab-panel" id="tabVenues" role="tabpanel">
+        <div class="dash-grid">
+          <div class="dash-card">
+            <h3 class="card-title">Register a Venue</h3>
+            <form id="venueForm" class="form-stack">
+              <div class="form-group">
+                <label class="form-label" for="venueName">Venue name</label>
+                <input id="venueName" class="form-input" maxlength="200" required placeholder="The Grand Auditorium">
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="venueType">Venue type</label>
+                  <select id="venueType" class="form-select" required>
+                    <option value="theater">Theater / cinema</option>
+                    <option value="concert_hall">Concert hall</option>
+                    <option value="stadium">Stadium / arena</option>
+                    <option value="conference">Conference / banquet</option>
+                    <option value="outdoor">Outdoor venue</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="venueCity">City</label>
+                  <input id="venueCity" class="form-input" maxlength="100" required placeholder="Mumbai">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="venueAddress">Address</label>
+                <input id="venueAddress" class="form-input" maxlength="500" required placeholder="123 Main Street">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="venueLayout">Layout description</label>
+                <textarea id="venueLayout" class="form-textarea" rows="2" placeholder="e.g., Two-tier auditorium with balcony"></textarea>
+              </div>
+
+              <!-- Section builder -->
+              <div class="section-builder">
+                <div class="section-builder-header">
+                  <label class="form-label">Sections</label>
+                  <button type="button" class="btn btn-ghost btn-sm" id="addSectionBtn">+ Add section</button>
+                </div>
+                <div id="sectionBuilderList" class="section-builder-list"></div>
+                <input type="hidden" id="venueSections" value="[]">
+                <p id="venueCapacitySummary" class="text-muted text-sm mt-1">Venue capacity: 0</p>
+              </div>
+
+              <!-- Section preview -->
+              <div class="venue-preview" id="venuePreview">
+                <p class="text-muted text-sm text-center">Add sections to preview layout</p>
+              </div>
+
+              <button class="btn btn-primary" type="submit">Save venue layout</button>
+            </form>
+          </div>
+
+          <div class="dash-card">
+            <h3 class="card-title">Your Venues</h3>
+            <div id="ownerVenueList" class="venue-cards-list">
+              <p class="text-muted text-sm">No venues yet.</p>
+            </div>
           </div>
         </div>
-        <div class="organizer-forms">
-          <form id="venueForm" class="auth-form organizer-form">
-            <h3>Register a venue</h3>
-            <label>Venue name<input id="venueName" maxlength="200" required></label>
-            <label>Venue type
-              <select id="venueType" required>
-                <option value="theater">Theater / cinema</option>
-                <option value="concert_hall">Concert hall</option>
-                <option value="stadium">Stadium / arena</option>
-                <option value="conference">Conference / banquet</option>
-                <option value="outdoor">Outdoor venue</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
-            <label>Address<input id="venueAddress" maxlength="500" required></label>
-            <label>City<input id="venueCity" maxlength="100" required></label>
-            <label>Venue layout description<textarea id="venueLayout" rows="2"></textarea></label>
-            <label>Sections and ticketing mode (JSON)
-              <textarea id="venueSections" rows="7" required>[{"name":"Balcony","capacity":40,"inventory_mode":"assigned","seats_per_row":10,"row_prefix":"A"},{"name":"Floor","capacity":60,"inventory_mode":"general"}]</textarea>
-              <small>Each section is assigned or general admission. Assigned seats are generated from capacity and seats_per_row.</small>
-            </label>
-            <p id="venueCapacitySummary" class="muted">Venue capacity: 100</p>
-            <button class="button button-primary" type="submit">Save venue layout</button>
-          </form>
-          <form id="eventForm" class="auth-form organizer-form">
-            <h3>Create an event</h3>
-            <label>
-              Event title
-              <input id="eventTitle" name="title" maxlength="200" required>
-            </label>
-            <label>
-              Description
-              <textarea id="eventDescription" name="description" rows="3"></textarea>
-            </label>
-            <label>
-              Category
-              <select id="eventCategory" name="category_id" required></select>
-            </label>
-            <label>
-              Venue
-              <select id="eventVenue" name="venue_id" required></select>
-            </label>
-            <button class="button button-primary" type="submit">Create event</button>
-          </form>
-          <form id="scheduleForm" class="auth-form organizer-form">
-            <h3>Add a schedule</h3>
-            <label>
-              Your event
-              <select id="scheduleEvent" name="event_id" required></select>
-            </label>
-            <label>
-              Starts
-              <input id="scheduleStart" name="start_time" type="datetime-local" required>
-            </label>
-            <label>
-              Ends (optional)
-              <input id="scheduleEnd" name="end_time" type="datetime-local">
-            </label>
-            <label>
-              Base price (₹)
-              <input id="schedulePrice" name="base_price" type="number" min="0" step="0.01" required>
-            </label>
-            <label>Assigned-seat section prices (JSON)
-              <textarea id="sectionPrices" rows="3">{}</textarea>
-              <small>Optional price overrides, e.g. {"Balcony":500,"Front Row":900}.</small>
-            </label>
-            <label>General-admission ticket tiers (JSON)
-              <textarea id="ticketTypes" rows="5">[{"name":"Early bird","price":499,"quantity":30},{"name":"Standard","price":799,"quantity":30}]</textarea>
-              <small>Leave as [] for assigned-seat-only venues. Tier total cannot exceed general-section capacity.</small>
-            </label>
-            <button class="button button-primary" type="submit">Publish schedule and inventory</button>
-          </form>
-          <form id="metadataForm" class="auth-form organizer-form">
-            <h3>Flexible event details</h3>
-            <label>
-              Your event
-              <select id="metadataEvent" name="event_id" required></select>
-            </label>
-            <label>
-              Metadata (JSON)
-              <textarea id="eventMetadata" name="metadata" rows="5">{}</textarea>
-            </label>
-            <button class="button button-primary" type="submit">Save metadata</button>
-          </form>
-        </div>
-        <div class="owner-inventory">
-          <h3>Venue and ticket inventory</h3>
-          <div id="ownerVenueList" class="owner-venue-list"></div>
-          <label>Schedule inventory
-            <select id="inventorySchedule"></select>
-          </label>
-          <div id="inventorySummary" class="inventory-summary"><p class="muted">Create a schedule to see inventory and sales.</p></div>
-        </div>
-      </section>
-    </main>
+      </div>
 
-    <footer id="appFooter" class="site-footer" hidden>
-      <span>Gather · Multi-event booking demo</span>
-      <span>Payments are simulated. No card details are collected.</span>
-    </footer>
-  </body>
+      <!-- TAB: Events -->
+      <div class="tab-panel hidden" id="tabEvents" role="tabpanel">
+        <div class="dash-grid">
+          <div class="dash-card">
+            <h3 class="card-title">Create an Event</h3>
+            <form id="eventForm" class="form-stack">
+              <div class="form-group">
+                <label class="form-label" for="eventTitle">Event title</label>
+                <input id="eventTitle" class="form-input" name="title" maxlength="200" required placeholder="Summer Jazz Night">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="eventDescription">Description</label>
+                <textarea id="eventDescription" class="form-textarea" name="description" rows="3" placeholder="Describe what attendees can expect…"></textarea>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label" for="eventCategory">Category</label>
+                  <select id="eventCategory" class="form-select" name="category_id" required></select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="eventVenue">Venue</label>
+                  <select id="eventVenue" class="form-select" name="venue_id" required></select>
+                </div>
+              </div>
+              <button class="btn btn-primary" type="submit">Create event</button>
+            </form>
+          </div>
+
+          <!-- Metadata form -->
+          <div class="dash-card">
+            <h3 class="card-title">Flexible Event Details</h3>
+            <form id="metadataForm" class="form-stack">
+              <div class="form-group">
+                <label class="form-label" for="metadataEvent">Your event</label>
+                <select id="metadataEvent" class="form-select" name="event_id" required></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="eventMetadata">Metadata (JSON)</label>
+                <textarea id="eventMetadata" class="form-textarea form-textarea-code" name="metadata" rows="5">{}</textarea>
+              </div>
+              <button class="btn btn-primary" type="submit">Save metadata</button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: Schedules -->
+      <div class="tab-panel hidden" id="tabSchedules" role="tabpanel">
+        <div class="dash-card">
+          <h3 class="card-title">Add a Schedule</h3>
+          <form id="scheduleForm" class="form-stack">
+            <div class="form-group">
+              <label class="form-label" for="scheduleEvent">Your event</label>
+              <select id="scheduleEvent" class="form-select" name="event_id" required></select>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="scheduleStart">Starts</label>
+                <input id="scheduleStart" class="form-input" name="start_time" type="datetime-local" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="scheduleEnd">Ends (optional)</label>
+                <input id="scheduleEnd" class="form-input" name="end_time" type="datetime-local">
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="schedulePrice">Base price (₹)</label>
+              <input id="schedulePrice" class="form-input" name="base_price" type="number" min="0" step="0.01" required placeholder="499">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="sectionPrices">Assigned-seat section prices (JSON)</label>
+              <textarea id="sectionPrices" class="form-textarea form-textarea-code" rows="3">{}</textarea>
+              <p class="form-hint">Optional overrides e.g. {"Balcony":500,"Front Row":900}</p>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ticketTypes">General-admission ticket tiers (JSON)</label>
+              <textarea id="ticketTypes" class="form-textarea form-textarea-code" rows="5">[{"name":"Early bird","price":499,"quantity":30},{"name":"Standard","price":799,"quantity":30}]</textarea>
+              <p class="form-hint">Leave as [] for assigned-seat-only venues.</p>
+            </div>
+            <button class="btn btn-primary" type="submit">Publish schedule &amp; inventory</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- TAB: Inventory -->
+      <div class="tab-panel hidden" id="tabInventory" role="tabpanel">
+        <div class="dash-card">
+          <h3 class="card-title">Ticket Inventory</h3>
+          <div class="form-group">
+            <label class="form-label" for="inventorySchedule">Schedule</label>
+            <select id="inventorySchedule" class="form-select"></select>
+          </div>
+          <div id="inventorySummary" class="inventory-summary">
+            <p class="text-muted">Create a schedule to see inventory and sales.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+</main>
+
+<!-- ═══════════════════════════════════════════════════════
+     EVENT DETAIL SHEET (slide-up)
+═══════════════════════════════════════════════════════ -->
+<div id="eventSheet" class="sheet-backdrop" hidden>
+  <div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="sheetEventTitle">
+    <div class="sheet-handle-bar"></div>
+    <div class="sheet-header">
+      <div class="sheet-event-art" id="sheetEventArt">
+        <span id="sheetEventLetter">E</span>
+      </div>
+      <div class="sheet-event-info">
+        <p class="eyebrow" id="sheetEventCategory">Event</p>
+        <h2 id="sheetEventTitle">Event Title</h2>
+        <p class="text-muted" id="sheetEventVenue"></p>
+      </div>
+      <button class="sheet-close btn btn-ghost btn-icon" id="sheetClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="sheet-body">
+      <p id="sheetEventDesc" class="text-muted"></p>
+      <div id="sheetEventMeta" class="event-metadata-chips"></div>
+
+      <!-- Schedule picker timeline -->
+      <h3 class="subsection-title">Pick a session</h3>
+      <div id="sheetSchedules" class="schedule-timeline">
+        <p class="text-muted text-sm">Loading sessions…</p>
+      </div>
+
+      <!-- Section prices -->
+      <div id="sheetSectionPrices" class="section-prices" hidden>
+        <h3 class="subsection-title">Pricing</h3>
+        <div id="sheetPriceList" class="price-list"></div>
+      </div>
+    </div>
+
+    <div class="sheet-footer">
+      <div id="sheetSeatCount" class="seat-count-badge" hidden>
+        <span id="sheetSeatCountNum">0</span> selected
+      </div>
+      <button class="btn btn-primary btn-cta" id="sheetBookNow" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M20 12V22H4V12"/><path d="M22 7H2v5h20V7z"/><path d="M12 22V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+        Book Now
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     BOOKING FLOW MODAL (multi-step)
+═══════════════════════════════════════════════════════ -->
+<div id="bookingModal" class="modal-backdrop" hidden>
+  <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="bookingModalTitle">
+
+    <!-- Progress stepper -->
+    <div class="stepper">
+      <div class="step step-active" data-step="1">
+        <div class="step-circle">1</div>
+        <span class="step-label">Pick Seats</span>
+      </div>
+      <div class="step-line"></div>
+      <div class="step" data-step="2">
+        <div class="step-circle">2</div>
+        <span class="step-label">Confirm</span>
+      </div>
+      <div class="step-line"></div>
+      <div class="step" data-step="3">
+        <div class="step-circle">3</div>
+        <span class="step-label">Done</span>
+      </div>
+    </div>
+
+    <button class="modal-close btn btn-ghost btn-icon" id="modalClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+
+    <div class="modal-body">
+
+      <!-- ── STEP 1: Seat Map ── -->
+      <div class="booking-step" id="stepSeats">
+        <div class="seat-map-layout">
+
+          <!-- Theatre SVG map -->
+          <div class="theatre-container">
+            <h3 id="bookingModalTitle" class="modal-section-title">Select your seats</h3>
+            <p class="text-muted text-sm" id="seatMapSubtitle">Click a green seat to select it.</p>
+
+            <!-- Seat map controls -->
+            <div class="seatmap-controls">
+              <button class="btn btn-ghost btn-icon btn-sm" id="zoomInBtn" title="Zoom in">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-icon btn-sm" id="zoomOutBtn" title="Zoom out">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-sm" id="resetViewBtn" title="Reset view">Reset</button>
+            </div>
+
+            <div class="theatre-viewport" id="theatreViewport">
+              <div class="theatre-inner" id="theatreInner">
+                <!-- SCREEN -->
+                <div class="theatre-screen">
+                  <div class="screen-label">SCREEN</div>
+                </div>
+                <!-- Seat rows injected by JS -->
+                <div id="seatMapContainer" class="seat-map-container"></div>
+              </div>
+            </div>
+
+            <!-- Legend -->
+            <div class="seat-legend">
+              <div class="legend-item"><span class="legend-dot available"></span> Available</div>
+              <div class="legend-item"><span class="legend-dot selected"></span> Selected</div>
+              <div class="legend-item"><span class="legend-dot held"></span> Held</div>
+              <div class="legend-item"><span class="legend-dot booked"></span> Booked</div>
+            </div>
+          </div>
+
+          <!-- General admission tickets -->
+          <div id="ticketTiersPanel" class="ticket-tiers-panel" hidden>
+            <h3 class="modal-section-title">Admission Tickets</h3>
+            <div id="ticketTiers" class="ticket-tiers"></div>
+          </div>
+
+          <!-- Order summary sidebar -->
+          <div class="order-sidebar">
+            <h3 class="modal-section-title">Order Summary</h3>
+            <div id="orderSummaryList" class="order-summary-list">
+              <p class="text-muted text-sm">No seats selected yet.</p>
+            </div>
+            <div class="order-total" id="orderTotal">
+              <span>Total</span>
+              <span id="orderTotalAmount">₹0.00</span>
+            </div>
+            <button class="btn btn-primary btn-full mt-2" id="toConfirmBtn" disabled>
+              Continue to Confirm →
+            </button>
+          </div>
+        </div>
+
+        <!-- Seat tooltip (positioned absolutely) -->
+        <div class="seat-tooltip" id="seatTooltip" hidden></div>
+      </div>
+
+      <!-- ── STEP 2: Confirm ── -->
+      <div class="booking-step hidden" id="stepConfirm">
+        <h3 class="modal-section-title">Confirm Your Booking</h3>
+        <div id="confirmSummary" class="confirm-summary"></div>
+        <div class="confirm-notice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          Demo checkout: payment is bypassed; no money is charged.
+        </div>
+        <div class="confirm-actions">
+          <button class="btn btn-ghost" id="backToSeatsBtn">← Back</button>
+          <button class="btn btn-primary" id="confirmBookBtn">
+            <span id="confirmBtnText">Confirm booking</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ── STEP 3: Success ── -->
+      <div class="booking-step hidden" id="stepDone">
+        <div class="success-screen">
+          <div class="confetti-container" id="confettiContainer"></div>
+          <div class="success-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="48" height="48"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <h2>You're in!</h2>
+          <p class="text-muted">Your booking is confirmed.</p>
+
+          <!-- Ticket stub -->
+          <div class="ticket-stub" id="ticketStub">
+            <div class="ticket-left">
+              <div class="ticket-art" id="ticketArt"></div>
+              <div class="ticket-info">
+                <p class="ticket-event-name" id="ticketEventName"></p>
+                <p class="ticket-detail" id="ticketDate"></p>
+                <p class="ticket-detail" id="ticketVenue"></p>
+              </div>
+            </div>
+            <div class="ticket-divider">
+              <div class="ticket-notch top"></div>
+              <div class="ticket-notch bottom"></div>
+            </div>
+            <div class="ticket-right">
+              <p class="ticket-label">Booking Ref</p>
+              <p class="ticket-ref" id="ticketRef"></p>
+              <p class="ticket-label mt-1">Total paid</p>
+              <p class="ticket-amount" id="ticketAmount"></p>
+            </div>
+          </div>
+
+          <button class="btn btn-primary mt-3" id="doneBtn">Done</button>
+        </div>
+      </div>
+
+    </div><!-- /.modal-body -->
+  </div>
+</div>
+
+<!-- FOOTER -->
+<footer class="site-footer" id="appFooter" hidden>
+  <span class="brand-sm">Gather · Multi-event booking demo</span>
+  <span class="text-muted text-sm">Payments are simulated. No card details collected.</span>
+</footer>
+
+<script src="src/js/app.js" defer></script>
+</body>
 </html>
