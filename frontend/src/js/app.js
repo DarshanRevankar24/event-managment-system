@@ -150,6 +150,8 @@ async function loadCategories() {
   try {
     const cats = await api("/api/categories");
     const pills = $("categoryPills");
+    // Clear existing dynamic pills to avoid duplicates on re-call
+    pills.querySelectorAll(".pill[data-category]").forEach(el => el.remove());
     cats.forEach(c => {
       const btn = document.createElement("button");
       btn.className = "pill";
