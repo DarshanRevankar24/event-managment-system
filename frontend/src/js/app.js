@@ -67,20 +67,40 @@ function fmt(n) { return `₹${Number(n).toFixed(2)}`; }
 /* ─── Toast notifications ────────────────────────────────── */
 function toast(msg, kind = "info") {
   const container = $("toastContainer");
+  if (!container) return;
   const el = document.createElement("div");
   el.className = `toast toast-${kind}`;
   el.setAttribute("role", "alert");
   el.innerHTML = `<span>${esc(msg)}</span><button class="toast-close" aria-label="Dismiss">✕</button>`;
   el.querySelector(".toast-close").onclick = () => dismissToast(el);
   container.appendChild(el);
-  requestAnimationFrame(() => el.classList.add("toast-visible"));
-  setTimeout(() => dismissToast(el), 5000);
+
+  // Animate in
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => el.classList.add("toast-visible"));
+  });
+
+  // Automatically dismiss after exactly 5 seconds
+  const timer = setTimeout(() => dismissToast(el), 5000);
+  el._dismissTimer = timer;
 }
 
 function dismissToast(el) {
+  if (!el || el.dataset.dismissing) return;
+  el.dataset.dismissing = "true";
+  if (el._dismissTimer) clearTimeout(el._dismissTimer);
+
   el.classList.remove("toast-visible");
-  el.classList.add("toast-hiding");
-  el.addEventListener("transitionend", () => el.remove(), { once: true });
+  el.classList.add("toast-hiding", "hiding");
+
+  const removeEl = () => {
+    if (el.parentNode) el.remove();
+  };
+
+  el.addEventListener("transitionend", removeEl, { once: true });
+  el.addEventListener("animationend", removeEl, { once: true });
+  // Guaranteed removal fallback so notifications NEVER stay stuck on screen
+  setTimeout(removeEl, 320);
 }
 
 /* ─── Theme ──────────────────────────────────────────────── */

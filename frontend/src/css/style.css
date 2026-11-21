@@ -799,50 +799,53 @@ h1 {
   pointer-events: all;
   min-width: 280px;
   max-width: 380px;
-  padding: 14px 16px;
+  padding: 12px 16px;
   border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-lg);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
-  animation: toastIn 300ms cubic-bezier(0.34,1.56,0.64,1) forwards;
   backdrop-filter: blur(10px);
+  opacity: 0;
+  transform: translateX(100%) scale(0.9);
+  transition: opacity 300ms ease, transform 300ms cubic-bezier(0.34,1.56,0.64,1);
+  overflow: hidden;
 }
 
+.toast.toast-visible {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+.toast.toast-hiding,
 .toast.hiding {
-  animation: toastOut 250ms ease forwards;
+  opacity: 0 !important;
+  transform: translateX(80px) scale(0.9) !important;
+  pointer-events: none !important;
 }
 
-@keyframes toastIn {
-  from { opacity: 0; transform: translateX(100%) scale(0.9); }
-  to { opacity: 1; transform: translateX(0) scale(1); }
-}
-
-@keyframes toastOut {
-  from { opacity: 1; transform: translateX(0) scale(1); }
-  to { opacity: 0; transform: translateX(80px) scale(0.9); }
-}
-
-.toast-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
-.toast-body { flex: 1; }
-.toast-title { font-size: 13px; font-weight: 600; color: var(--ink); }
-.toast-msg { font-size: 12px; color: var(--muted); margin-top: 2px; }
-
-.toast-info .toast-icon::before { content: "ℹ️"; }
-.toast-success .toast-icon::before { content: "✅"; }
-.toast-error .toast-icon::before { content: "❌"; }
-.toast-warning .toast-icon::before { content: "⚠️"; }
+.toast-info { border-left: 3px solid var(--accent); }
+.toast-success { border-left: 3px solid var(--green); }
+.toast-error { border-left: 3px solid var(--red); }
+.toast-warning { border-left: 3px solid var(--amber); }
 
 .toast-close {
   background: none;
   border: none;
   color: var(--muted);
   cursor: pointer;
-  padding: 0;
+  padding: 0 4px;
   font-size: 16px;
   line-height: 1;
+  margin-left: auto;
+  border-radius: 4px;
+  transition: color var(--transition);
+}
+.toast-close:hover {
+  color: var(--ink);
+}
   flex-shrink: 0;
 }
 
@@ -1946,11 +1949,6 @@ h1 {
 /* ═══════════════════════════════════════════════════════
    GATHER — Additional styles for app.js v2
 ═══════════════════════════════════════════════════════ */
-
-/* ── Toast visibility (JS toggles class) ── */
-.toast { opacity: 0; transform: translateX(100%) scale(0.9); transition: opacity 300ms ease, transform 300ms cubic-bezier(0.34,1.56,0.64,1); }
-.toast.toast-visible { opacity: 1; transform: translateX(0) scale(1); }
-.toast.toast-hiding  { opacity: 0; transform: translateX(80px) scale(0.9); transition: opacity 250ms ease, transform 250ms ease; }
 
 /* ── Sheet open state ── */
 .sheet-backdrop { opacity: 0; transition: opacity 200ms ease; }
