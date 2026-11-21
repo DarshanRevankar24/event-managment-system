@@ -970,47 +970,86 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
   });
 });
 
-/* Section builder */
+/* Section builder (Register a Venue) */
 let sectionDefs = [];
 
-$("addSectionBtn").addEventListener("click", () => {
-  const idx = sectionDefs.length;
-  sectionDefs.push({ name:"", capacity: 20, inventory_mode:"assigned", seats_per_row:10, row_prefix:"A" });
+$("addSectionBtn")?.addEventListener("click", () => {
+  sectionDefs.push({ name: "", capacity: 20, inventory_mode: "assigned", seats_per_row: 10, row_prefix: "A" });
   renderSectionBuilder();
 });
 
 function renderSectionBuilder() {
-  $("sectionBuilderList").innerHTML = sectionDefs.map((s, i) => `
-    <div class="section-def-row" data-idx="${i}">
-      <input class="form-input sdef-name" placeholder="Section name" value="${esc(s.name)}" data-field="name">
-      <input class="form-input sdef-cap" type="number" min="1" max="5000" placeholder="Capacity" value="${s.capacity}" data-field="capacity" style="width:90px">
-      <select class="form-select sdef-mode" data-field="inventory_mode" style="width:160px">
-        <option value="assigned" ${s.inventory_mode==="assigned"?"selected":""}>Assigned seats</option>
-        <option value="general"  ${s.inventory_mode==="general"?"selected":""}>General admission</option>
-      </select>
-      <input class="form-input sdef-row" placeholder="Row prefix e.g. A" value="${esc(s.row_prefix)}" data-field="row_prefix" maxlength="2" style="width:100px">
-      <button class="btn btn-ghost btn-sm remove-section-btn" data-idx="${i}" type="button">✕</button>
+  const container = $("sectionBuilderList");
+  if (!container) return;
+  if (!sectionDefs.length) {
+    container.innerHTML = `<div class="builder-empty-hint">No sections added yet. Click "+ Add section" above to configure your seating layout.</div>`;
+    updateSectionsJson();
+    renderVenuePreview();
+    return;
+  }
+  container.innerHTML = sectionDefs.map((s, i) => `
+    <div class="owner-box-card" data-idx="${i}">
+      <div class="owner-box-header">
+        <span>Section #${i + 1} ${s.name ? `· ${esc(s.name)}` : ""}</span>
+        <button type="button" class="remove-box-btn remove-section-btn" data-idx="${i}">✕ Delete</button>
+      </div>
+      <div class="owner-box-grid owner-box-grid-venue">
+        <div class="form-group">
+          <label class="box-field-label">Section name</label>
+          <input class="form-input box-input sdef-name" placeholder="e.g. Balcony, Floor, VIP" value="${esc(s.name)}" data-field="name">
+        </div>
+        <div class="form-group">
+          <label class="box-field-label">No. of seats</label>
+          <input class="form-input box-input sdef-cap" type="number" min="1" max="5000" placeholder="e.g. 50" value="${s.capacity}" data-field="capacity">
+        </div>
+        <div class="form-group">
+          <label class="box-field-label">Seating type</label>
+          <select class="form-select box-input sdef-mode" data-field="inventory_mode">
+            <option value="assigned" ${s.inventory_mode==="assigned"?"selected":""}>Assigned seats</option>
+            <option value="general"  ${s.inventory_mode==="general"?"selected":""}>General admission</option>
+          </select>
+        </div>
+        <div class="form-group sdef-col-assigned" style="${s.inventory_mode==='general'?'display:none':''}">
+          <label class="box-field-label">Seats per row</label>
+          <input class="form-input box-input sdef-row-seats" type="number" min="1" max="50" placeholder="10" value="${s.seats_per_row || 10}" data-field="seats_per_row">
+        </div>
+        <div class="form-group sdef-col-assigned" style="${s.inventory_mode==='general'?'display:none':''}">
+          <label class="box-field-label">Row prefix</label>
+          <input class="form-input box-input sdef-row" placeholder="A" value="${esc(s.row_prefix || 'A')}" data-field="row_prefix" maxlength="2">
+        </div>
+      </div>
     </div>
   `).join("");
   updateSectionsJson();
   renderVenuePreview();
 }
 
-$("sectionBuilderList").addEventListener("input", e => {
-  const row = e.target.closest("[data-idx]");
-  if (!row) return;
-  const idx   = Number(row.dataset.idx);
+$("sectionBuilderList")?.addEventListener("input", e => {
+  const card = e.target.closest("[data-idx]");
+  if (!card) return;
+  const idx   = Number(card.dataset.idx);
   const field = e.target.dataset.field;
-  if (!field) return;
+  if (!field || !sectionDefs[idx]) return;
   let val = e.target.value;
-  if (field === "capacity") val = Number(val);
+  if (field === "capacity" || field === "seats_per_row") val = Number(val);
   else if (field === "row_prefix") val = val.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2) || "A";
   sectionDefs[idx][field] = val;
   updateSectionsJson();
   renderVenuePreview();
 });
 
-$("sectionBuilderList").addEventListener("click", e => {
+$("sectionBuilderList")?.addEventListener("change", e => {
+  const card = e.target.closest("[data-idx]");
+  if (!card) return;
+  const idx   = Number(card.dataset.idx);
+  const field = e.target.dataset.field;
+  if (field === "inventory_mode" && sectionDefs[idx]) {
+    sectionDefs[idx].inventory_mode = e.target.value;
+    renderSectionBuilder();
+  }
+});
+
+$("sectionBuilderList")?.addEventListener("click", e => {
   const btn = e.target.closest(".remove-section-btn");
   if (!btn) return;
   sectionDefs.splice(Number(btn.dataset.idx), 1);
@@ -1019,17 +1058,19 @@ $("sectionBuilderList").addEventListener("click", e => {
 
 function updateSectionsJson() {
   const totalCap = sectionDefs.reduce((s, d) => s + (Number(d.capacity) || 0), 0);
-  $("venueSections").value = JSON.stringify(sectionDefs);
-  $("venueCapacitySummary").textContent = `Venue capacity: ${totalCap}`;
+  const vSecEl = $("venueSections");
+  if (vSecEl) vSecEl.value = JSON.stringify(sectionDefs);
+  const sumEl = $("venueCapacitySummary");
+  if (sumEl) sumEl.textContent = `Venue capacity: ${totalCap}`;
 }
 
 function renderVenuePreview() {
   const preview = $("venuePreview");
+  if (!preview) return;
   if (!sectionDefs.length) {
     preview.innerHTML = `<p class="text-muted text-sm text-center">Add sections to preview layout</p>`;
     return;
   }
-  // Simple visual preview using CSS grid
   let html = `<div class="preview-screen">SCREEN</div>`;
   for (const s of sectionDefs) {
     if (s.inventory_mode !== "assigned") {
@@ -1058,10 +1099,9 @@ function renderVenuePreview() {
 }
 
 /* Venue form submit */
-$("venueForm").addEventListener("submit", async e => {
+$("venueForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   if (!sectionDefs.length) { toast("Add at least one section.", "error"); return; }
-  // Validate sections locally before sending
   for (const s of sectionDefs) {
     if (!s.name.trim()) { toast("Every section needs a name.", "error"); return; }
     if (!s.capacity || s.capacity < 1) { toast("Section capacity must be ≥ 1.", "error"); return; }
@@ -1070,7 +1110,6 @@ $("venueForm").addEventListener("submit", async e => {
   const names = sectionDefs.map(s => s.name.trim().toLowerCase());
   if (new Set(names).size !== names.length) { toast("Section names must be unique.", "error"); return; }
   const totalCap = sectionDefs.reduce((s,d) => s + (Number(d.capacity)||0), 0);
-  // Build clean payload with only fields the backend expects
   const cleanSections = sectionDefs.map(s => ({
     name: s.name.trim(),
     capacity: Number(s.capacity),
@@ -1100,7 +1139,7 @@ $("venueForm").addEventListener("submit", async e => {
 });
 
 /* Event form */
-$("eventForm").addEventListener("submit", async e => {
+$("eventForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   try {
     const created = await api("/api/organizer/events", {
@@ -1118,20 +1157,248 @@ $("eventForm").addEventListener("submit", async e => {
   } catch (err) { toast(err.message, "error"); }
 });
 
-/* Schedule form */
-$("scheduleForm").addEventListener("submit", async e => {
+/* ─── State for visual Schedule & Metadata builders ─── */
+let ticketTierDefs = [];
+let sectionPriceDefs = [];
+let metaFieldDefs = [];
+let cachedOwnerEvents = [];
+let cachedOwnerVenues = [];
+
+/* Seat / Ticket Tiers Builder (Name, No. of seats, Price) */
+$("addTicketTierBtn")?.addEventListener("click", () => {
+  ticketTierDefs.push({
+    name: ticketTierDefs.length === 0 ? "General Admission" : `Tier ${ticketTierDefs.length + 1}`,
+    quantity: 50,
+    price: Number($("schedulePrice")?.value) || 499
+  });
+  renderTicketTierBuilder();
+});
+
+function renderTicketTierBuilder() {
+  const container = $("ticketTierBuilderList");
+  if (!container) return;
+  if (!ticketTierDefs.length) {
+    container.innerHTML = `<div class="builder-empty-hint">No seat tiers added. Click "+ Add seat box" to configure seat names, quantity, and pricing.</div>`;
+    updateTicketTypesJson();
+    return;
+  }
+  container.innerHTML = ticketTierDefs.map((t, i) => `
+    <div class="owner-box-card" data-idx="${i}">
+      <div class="owner-box-header">
+        <span>Seat Box #${i + 1}</span>
+        <button type="button" class="remove-box-btn remove-tier-btn" data-idx="${i}">✕ Remove</button>
+      </div>
+      <div class="owner-box-grid">
+        <div class="form-group">
+          <label class="box-field-label">Name of seats / Tier</label>
+          <input class="form-input box-input tier-name" placeholder="e.g. VIP, Front Row, Early Bird" value="${esc(t.name)}" data-field="name">
+        </div>
+        <div class="form-group">
+          <label class="box-field-label">No. of seats</label>
+          <input class="form-input box-input tier-qty" type="number" min="1" max="10000" placeholder="e.g. 50" value="${t.quantity}" data-field="quantity">
+        </div>
+        <div class="form-group">
+          <label class="box-field-label">Price (₹)</label>
+          <input class="form-input box-input tier-price" type="number" min="0" step="0.01" placeholder="e.g. 799" value="${t.price}" data-field="price">
+        </div>
+      </div>
+    </div>
+  `).join("");
+  updateTicketTypesJson();
+}
+
+$("ticketTierBuilderList")?.addEventListener("input", e => {
+  const card = e.target.closest("[data-idx]");
+  if (!card) return;
+  const idx = Number(card.dataset.idx);
+  const field = e.target.dataset.field;
+  if (!field || !ticketTierDefs[idx]) return;
+  let val = e.target.value;
+  if (field === "quantity" || field === "price") val = Number(val);
+  ticketTierDefs[idx][field] = val;
+  updateTicketTypesJson();
+});
+
+$("ticketTierBuilderList")?.addEventListener("click", e => {
+  const btn = e.target.closest(".remove-tier-btn");
+  if (!btn) return;
+  ticketTierDefs.splice(Number(btn.dataset.idx), 1);
+  renderTicketTierBuilder();
+});
+
+function updateTicketTypesJson() {
+  const clean = ticketTierDefs
+    .filter(t => t.name.trim())
+    .map(t => ({
+      name: t.name.trim(),
+      quantity: Number(t.quantity) || 1,
+      price: Number(t.price) || 0
+    }));
+  const ttEl = $("ticketTypes");
+  if (ttEl) ttEl.value = JSON.stringify(clean);
+  const totalSeats = clean.reduce((s, t) => s + t.quantity, 0);
+  const summaryEl = $("ticketTierSummary");
+  if (summaryEl) {
+    summaryEl.textContent = clean.length
+      ? `Total allocated: ${totalSeats} seats across ${clean.length} tier${clean.length > 1 ? "s" : ""}`
+      : "";
+  }
+}
+
+/* Section price overrides builder */
+$("addSectionPriceBtn")?.addEventListener("click", () => {
+  sectionPriceDefs.push({
+    name: "",
+    price: Number($("schedulePrice")?.value) || 499
+  });
+  renderSectionPriceBuilder();
+});
+
+function renderSectionPriceBuilder() {
+  const container = $("sectionPriceBuilderList");
+  if (!container) return;
+  if (!sectionPriceDefs.length) {
+    container.innerHTML = `<div class="builder-empty-hint">No section price overrides. All assigned sections will use the base price.</div>`;
+    updateSectionPricesJson();
+    return;
+  }
+  container.innerHTML = sectionPriceDefs.map((p, i) => `
+    <div class="owner-box-card" data-idx="${i}">
+      <div class="owner-box-header">
+        <span>Section Price Override #${i + 1}</span>
+        <button type="button" class="remove-box-btn remove-secprice-btn" data-idx="${i}">✕ Remove</button>
+      </div>
+      <div class="owner-box-grid owner-box-grid-2">
+        <div class="form-group">
+          <label class="box-field-label">Section name</label>
+          <input class="form-input box-input secprice-name" placeholder="e.g. Balcony, Orchestra" value="${esc(p.name)}" data-field="name">
+        </div>
+        <div class="form-group">
+          <label class="box-field-label">Price (₹)</label>
+          <input class="form-input box-input secprice-price" type="number" min="0" step="0.01" placeholder="e.g. 850" value="${p.price}" data-field="price">
+        </div>
+      </div>
+    </div>
+  `).join("");
+  updateSectionPricesJson();
+}
+
+$("sectionPriceBuilderList")?.addEventListener("input", e => {
+  const card = e.target.closest("[data-idx]");
+  if (!card) return;
+  const idx = Number(card.dataset.idx);
+  const field = e.target.dataset.field;
+  if (!field || !sectionPriceDefs[idx]) return;
+  let val = e.target.value;
+  if (field === "price") val = Number(val);
+  sectionPriceDefs[idx][field] = val;
+  updateSectionPricesJson();
+});
+
+$("sectionPriceBuilderList")?.addEventListener("click", e => {
+  const btn = e.target.closest(".remove-secprice-btn");
+  if (!btn) return;
+  sectionPriceDefs.splice(Number(btn.dataset.idx), 1);
+  renderSectionPriceBuilder();
+});
+
+function updateSectionPricesJson() {
+  const out = {};
+  for (const p of sectionPriceDefs) {
+    if (p.name.trim()) {
+      out[p.name.trim()] = Number(p.price) || 0;
+    }
+  }
+  const spEl = $("sectionPrices");
+  if (spEl) spEl.value = JSON.stringify(out);
+}
+
+/* Event selection change in Schedule form: auto-inspect venue & show guidance */
+async function onScheduleEventChange() {
+  const sel = $("scheduleEvent");
+  if (!sel || !sel.value) return;
+  const eventId = Number(sel.value);
+  const ev = cachedOwnerEvents.find(e => e.id === eventId);
+  if (!ev) return;
+
+  const guidance = $("scheduleVenueGuidance");
+  const pillsWrap = $("sectionPriceQuickPills");
+  const pillsCont = $("sectionPillsContainer");
+  const tierSection = $("ticketTierSection");
+  const secPriceSection = $("sectionPriceSection");
+
+  try {
+    const venue = await api(`/api/venues/${ev.venue_id}`);
+    if (!venue || !venue.sections) return;
+
+    const assignedSecs = venue.sections.filter(s => s.inventory_mode === "assigned");
+    const generalSecs  = venue.sections.filter(s => s.inventory_mode === "general");
+
+    if (assignedSecs.length && pillsWrap && pillsCont) {
+      pillsWrap.style.display = "flex";
+      pillsCont.innerHTML = assignedSecs.map(s => `
+        <button type="button" class="quick-tag-pill add-sec-pill" data-sec="${esc(s.name)}">+ ${esc(s.name)} (${s.capacity} seats)</button>
+      `).join("");
+    } else if (pillsWrap) {
+      pillsWrap.style.display = "none";
+    }
+
+    if (guidance) {
+      guidance.style.display = "flex";
+      if (assignedSecs.length && !generalSecs.length) {
+        guidance.innerHTML = `<span>🏛️ <strong>${esc(venue.name)}</strong> is an <strong>assigned-seat venue</strong> (${venue.capacity} total seats). Base price applies to all seats. Add section price overrides below if desired.</span>`;
+        if (tierSection) tierSection.style.display = "none";
+        if (secPriceSection) secPriceSection.style.display = "flex";
+        ticketTierDefs = [];
+        updateTicketTypesJson();
+      } else if (!assignedSecs.length && generalSecs.length) {
+        const genCap = generalSecs.reduce((sum, s) => sum + s.capacity, 0);
+        guidance.innerHTML = `<span>🎟️ <strong>${esc(venue.name)}</strong> is a <strong>general admission venue</strong> (${genCap} ticket capacity). Add seat boxes below with names, seat allocation, and price.</span>`;
+        if (tierSection) tierSection.style.display = "flex";
+        if (secPriceSection) secPriceSection.style.display = "none";
+        sectionPriceDefs = [];
+        updateSectionPricesJson();
+        if (!ticketTierDefs.length) {
+          ticketTierDefs = [{ name: "Standard Admission", quantity: genCap, price: Number($("schedulePrice")?.value) || 499 }];
+          renderTicketTierBuilder();
+        }
+      } else {
+        guidance.innerHTML = `<span>🎪 <strong>${esc(venue.name)}</strong> has both assigned seats and general admission (${venue.capacity} total capacity).</span>`;
+        if (tierSection) tierSection.style.display = "flex";
+        if (secPriceSection) secPriceSection.style.display = "flex";
+      }
+    }
+  } catch {}
+}
+$("scheduleEvent")?.addEventListener("change", onScheduleEventChange);
+
+$("sectionPriceQuickPills")?.addEventListener("click", e => {
+  const btn = e.target.closest(".add-sec-pill");
+  if (!btn) return;
+  const secName = btn.dataset.sec;
+  if (!sectionPriceDefs.some(p => p.name.toLowerCase() === secName.toLowerCase())) {
+    sectionPriceDefs.push({ name: secName, price: Number($("schedulePrice")?.value) || 499 });
+    renderSectionPriceBuilder();
+  } else {
+    toast(`"${secName}" override is already added.`, "info");
+  }
+});
+
+/* Schedule form submit */
+$("scheduleForm")?.addEventListener("submit", async e => {
   e.preventDefault();
+  updateTicketTypesJson();
+  updateSectionPricesJson();
   try {
     const startTime = new Date($("scheduleStart").value);
     const endVal    = $("scheduleEnd").value;
     const endTime   = endVal ? new Date(endVal) : null;
     if (endTime && endTime <= startTime) throw new Error("End time must be after start time.");
+
     let sectionPrices = {};
     let ticketTypes   = [];
-    try { sectionPrices = JSON.parse($("sectionPrices").value || "{}"); } catch { throw new Error("Section prices must be valid JSON."); }
-    try { ticketTypes   = JSON.parse($("ticketTypes").value   || "[]"); } catch { throw new Error("Ticket tiers must be valid JSON."); }
-    if (Array.isArray(sectionPrices)) throw new Error("Section prices must be a JSON object.");
-    if (!Array.isArray(ticketTypes))  throw new Error("Ticket tiers must be a JSON array.");
+    try { sectionPrices = JSON.parse($("sectionPrices").value || "{}"); } catch { sectionPrices = {}; }
+    try { ticketTypes   = JSON.parse($("ticketTypes").value   || "[]"); } catch { ticketTypes = []; }
 
     const sched = await api(`/api/organizer/events/${Number($("scheduleEvent").value)}/schedules`, {
       method: "POST",
@@ -1144,37 +1411,117 @@ $("scheduleForm").addEventListener("submit", async e => {
       }),
     });
     $("scheduleForm").reset();
-    $("ticketTypes").value  = '[{"name":"Early bird","price":499,"quantity":30},{"name":"Standard","price":799,"quantity":30}]';
-    $("sectionPrices").value = "{}";
-    toast("Schedule & inventory published! 🗓️", "success");
+    ticketTierDefs = [];
+    sectionPriceDefs = [];
+    renderTicketTierBuilder();
+    renderSectionPriceBuilder();
+    toast("Schedule & seat inventory published! 🗓️", "success");
     await loadOrganizerData();
     $("inventorySchedule").value = String(sched.id);
     await loadOwnerInventory();
   } catch (err) { toast(err.message, "error"); }
 });
 
-/* Metadata form */
-$("metadataForm").addEventListener("submit", async e => {
+/* ─── Metadata builder (Flexible event details) ─── */
+$("addMetaFieldBtn")?.addEventListener("click", () => {
+  metaFieldDefs.push({ key: "", val: "" });
+  renderMetaFieldsBuilder();
+});
+
+$("metaQuickTags")?.addEventListener("click", e => {
+  const btn = e.target.closest(".quick-tag-pill");
+  if (!btn) return;
+  const key = btn.dataset.key;
+  const val = btn.dataset.val;
+  if (!metaFieldDefs.some(m => m.key.toLowerCase() === key.toLowerCase())) {
+    metaFieldDefs.push({ key, val });
+    renderMetaFieldsBuilder();
+  } else {
+    toast(`"${key}" is already added.`, "info");
+  }
+});
+
+function renderMetaFieldsBuilder() {
+  const container = $("metadataBuilderList");
+  if (!container) return;
+  if (!metaFieldDefs.length) {
+    container.innerHTML = `<div class="builder-empty-hint">No extra details added yet. Click "+ Add detail box" or click a quick suggestion above.</div>`;
+    updateMetaJson();
+    return;
+  }
+  container.innerHTML = metaFieldDefs.map((m, i) => `
+    <div class="owner-box-card" data-idx="${i}">
+      <div class="owner-box-grid owner-box-grid-meta">
+        <div class="form-group">
+          <label class="box-field-label">Detail / Label</label>
+          <input class="form-input box-input meta-key" placeholder="e.g. Age Limit, Dress Code" value="${esc(m.key)}" data-field="key">
+        </div>
+        <div class="form-group">
+          <label class="box-field-label">Information / Value</label>
+          <input class="form-input box-input meta-val" placeholder="e.g. 18+, Smart Casual, 2.5 Hours" value="${esc(m.val)}" data-field="val">
+        </div>
+        <button type="button" class="remove-box-btn remove-meta-btn" data-idx="${i}" title="Remove detail">✕ Remove</button>
+      </div>
+    </div>
+  `).join("");
+  updateMetaJson();
+}
+
+$("metadataBuilderList")?.addEventListener("input", e => {
+  const card = e.target.closest("[data-idx]");
+  if (!card) return;
+  const idx = Number(card.dataset.idx);
+  const field = e.target.dataset.field;
+  if (!field || !metaFieldDefs[idx]) return;
+  metaFieldDefs[idx][field] = e.target.value;
+  updateMetaJson();
+});
+
+$("metadataBuilderList")?.addEventListener("click", e => {
+  const btn = e.target.closest(".remove-meta-btn");
+  if (!btn) return;
+  metaFieldDefs.splice(Number(btn.dataset.idx), 1);
+  renderMetaFieldsBuilder();
+});
+
+function updateMetaJson() {
+  const out = {};
+  for (const m of metaFieldDefs) {
+    const k = m.key.trim();
+    if (k) out[k] = m.val.trim();
+  }
+  const emEl = $("eventMetadata");
+  if (emEl) emEl.value = JSON.stringify(out);
+}
+
+/* Metadata form submit */
+$("metadataForm")?.addEventListener("submit", async e => {
   e.preventDefault();
+  updateMetaJson();
   try {
-    const metadata = JSON.parse($("eventMetadata").value);
-    if (!metadata || Array.isArray(metadata)) throw new Error("Metadata must be a JSON object.");
+    const metadata = JSON.parse($("eventMetadata").value || "{}");
     await api(`/api/organizer/events/${Number($("metadataEvent").value)}/metadata`, {
       method: "PUT",
       body: JSON.stringify({ metadata }),
     });
-    toast("Event metadata saved.", "success");
+    toast("Event details saved! ✨", "success");
   } catch (err) {
-    toast(err instanceof SyntaxError ? "Metadata must be valid JSON." : err.message, "error");
+    toast(err.message, "error");
   }
 });
 
-$("metadataEvent").addEventListener("change", async () => {
-  if (!$("metadataEvent").value) return;
+$("metadataEvent")?.addEventListener("change", async () => {
+  const sel = $("metadataEvent");
+  if (!sel || !sel.value) return;
   try {
-    const r = await api(`/api/events/${Number($("metadataEvent").value)}/metadata`);
-    $("eventMetadata").value = JSON.stringify(r.metadata, null, 2);
-  } catch {}
+    const r = await api(`/api/events/${Number(sel.value)}/metadata`);
+    const meta = r.metadata || {};
+    metaFieldDefs = Object.entries(meta).map(([key, val]) => ({ key, val: String(val) }));
+    renderMetaFieldsBuilder();
+  } catch {
+    metaFieldDefs = [];
+    renderMetaFieldsBuilder();
+  }
 });
 
 /* Inventory */
@@ -1248,6 +1595,9 @@ async function loadOrganizerData() {
         </article>`).join("")
     : `<p class="text-muted text-sm">Register your first venue to start listing events.</p>`;
 
+  cachedOwnerEvents = events;
+  cachedOwnerVenues = venues;
+
   // Event selects
   const evOpts = events.map(ev =>
     `<option value="${ev.id}">${esc(ev.title)}</option>`).join("");
@@ -1256,6 +1606,10 @@ async function loadOrganizerData() {
   $("scheduleEvent").disabled   = events.length === 0;
   $("metadataEvent").disabled   = events.length === 0;
   if ($("metadataEvent").value) $("metadataEvent").dispatchEvent(new Event("change"));
+  if ($("scheduleEvent").value) $("scheduleEvent").dispatchEvent(new Event("change"));
+  renderTicketTierBuilder();
+  renderSectionPriceBuilder();
+  renderMetaFieldsBuilder();
 
   // Schedule options
   const schedOpts = [];

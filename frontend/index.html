@@ -299,11 +299,29 @@
                 <label class="form-label" for="metadataEvent">Your event</label>
                 <select id="metadataEvent" class="form-select" name="event_id" required></select>
               </div>
-              <div class="form-group">
-                <label class="form-label" for="eventMetadata">Metadata (JSON)</label>
-                <textarea id="eventMetadata" class="form-textarea form-textarea-code" name="metadata" rows="5">{}</textarea>
+
+              <!-- Event details & highlights box builder -->
+              <div class="builder-section">
+                <div class="builder-section-header">
+                  <div>
+                    <h4 class="builder-title">Event Highlights &amp; Details</h4>
+                    <p class="builder-desc">Add simple detail boxes (e.g. Age Limit, Dress Code, Duration) — no JSON needed.</p>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="addMetaFieldBtn">+ Add detail box</button>
+                </div>
+                <div class="quick-tags-wrap" id="metaQuickTags">
+                  <span class="text-xs text-muted" style="font-size:11px">Quick add:</span>
+                  <button type="button" class="quick-tag-pill" data-key="Age Limit" data-val="18+">+ Age Limit</button>
+                  <button type="button" class="quick-tag-pill" data-key="Dress Code" data-val="Smart Casual">+ Dress Code</button>
+                  <button type="button" class="quick-tag-pill" data-key="Duration" data-val="2.5 Hours">+ Duration</button>
+                  <button type="button" class="quick-tag-pill" data-key="Artists" data-val="Live Band">+ Artists</button>
+                  <button type="button" class="quick-tag-pill" data-key="Language" data-val="English / Hindi">+ Language</button>
+                </div>
+                <div id="metadataBuilderList" class="builder-boxes-list"></div>
+                <input type="hidden" id="eventMetadata" name="metadata" value="{}">
               </div>
-              <button class="btn btn-primary" type="submit">Save metadata</button>
+
+              <button class="btn btn-primary" type="submit">Save event details</button>
             </form>
           </div>
         </div>
@@ -329,19 +347,45 @@
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label" for="schedulePrice">Base price (₹)</label>
+              <label class="form-label" for="schedulePrice">Base ticket price (₹)</label>
               <input id="schedulePrice" class="form-input" name="base_price" type="number" min="0" step="0.01" required placeholder="499">
+              <p class="form-hint">Default seat price if not specifically overridden below.</p>
             </div>
-            <div class="form-group">
-              <label class="form-label" for="sectionPrices">Assigned-seat section prices (JSON)</label>
-              <textarea id="sectionPrices" class="form-textarea form-textarea-code" rows="3">{}</textarea>
-              <p class="form-hint">Optional overrides e.g. {"Balcony":500,"Front Row":900}</p>
+
+            <!-- Venue Guidance notice -->
+            <div id="scheduleVenueGuidance" class="venue-guidance-box" style="display:none"></div>
+
+            <!-- Seat Tiers & Ticket Types Builder (Boxes: Name of seats, No. of seats, Price) -->
+            <div class="builder-section" id="ticketTierSection">
+              <div class="builder-section-header">
+                <div>
+                  <h4 class="builder-title">Seat Tiers &amp; Ticket Categories</h4>
+                  <p class="builder-desc">Add simple boxes with seat name, number of seats, and ticket price.</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="addTicketTierBtn">+ Add seat box</button>
+              </div>
+              <div id="ticketTierBuilderList" class="builder-boxes-list"></div>
+              <input type="hidden" id="ticketTypes" value="[]">
+              <p id="ticketTierSummary" class="text-muted text-sm mt-1"></p>
             </div>
-            <div class="form-group">
-              <label class="form-label" for="ticketTypes">General-admission ticket tiers (JSON)</label>
-              <textarea id="ticketTypes" class="form-textarea form-textarea-code" rows="5">[{"name":"Early bird","price":499,"quantity":30},{"name":"Standard","price":799,"quantity":30}]</textarea>
-              <p class="form-hint">Leave as [] for assigned-seat-only venues.</p>
+
+            <!-- Assigned-Seat Section Prices Builder (Boxes: Section Name, Price) -->
+            <div class="builder-section" id="sectionPriceSection">
+              <div class="builder-section-header">
+                <div>
+                  <h4 class="builder-title">Section Price Overrides (Assigned Seats)</h4>
+                  <p class="builder-desc">Set specific prices for assigned sections (e.g. Balcony ₹750). Defaults to base price if not set.</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="addSectionPriceBtn">+ Add section price</button>
+              </div>
+              <div id="sectionPriceQuickPills" class="quick-tags-wrap" style="display:none">
+                <span class="text-xs text-muted" style="font-size:11px">Venue sections:</span>
+                <div id="sectionPillsContainer" style="display:inline-flex;gap:6px;flex-wrap:wrap"></div>
+              </div>
+              <div id="sectionPriceBuilderList" class="builder-boxes-list"></div>
+              <input type="hidden" id="sectionPrices" value="{}">
             </div>
+
             <button class="btn btn-primary" type="submit">Publish schedule &amp; inventory</button>
           </form>
         </div>
