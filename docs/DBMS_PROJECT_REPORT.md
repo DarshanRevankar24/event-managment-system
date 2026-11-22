@@ -1,470 +1,450 @@
 # Multi-Event Booking & Reservation Platform
-## Comprehensive Database Management Systems (DBMS) Project Report & Technical Architecture
+## Final Technical Report & Database Management Systems (DBMS) Documentation
 
 ---
 
-## 1. Executive Summary & Project Overview
-
-### 1.1 Project Description
-The **Multi-Event Booking & Reservation Platform** is a full-stack, enterprise-grade ticketing and event management system inspired by platforms like **BookMyShow** and **District**. The platform enables end-to-end event discovery, multi-tier seat reservations, simulated payment processing, and audit tracking.
-
-The application serves four distinct actors:
-1. **End Users (Customers):** Browse active events filtered by category or city, view dynamic venue seating layouts or general admission passes, place real-time reservations, and track booking history.
-2. **Organizers:** Create and schedule events, assign venues, configure tiered ticket pricing or assigned seat prices, and monitor sales metrics.
-3. **Venue Owners:** Register physical venue properties, configure floor plans, define sections (e.g., Balcony, VIP, Stalls), and specify inventory modes (`assigned` seating vs `general` admission).
-4. **Platform Administrators:** Oversee platform-wide integrity, user activations, and operational health.
-
-### 1.2 The Core Engineering & DBMS Challenge
-Ticketing systems represent one of the most demanding problems in database engineering because they sit at the intersection of:
-- **High-Contention Concurrency:** Thousands of users attempting to book the exact same limited inventory (e.g., front-row seats or early-bird passes) simultaneously.
-- **Strict ACID Requirements:** Financial and inventory transactions cannot tolerate duplicate seat allocations, phantom reads, or lost updates.
-- **Heterogeneous Event Metadata:** A rock concert requires lineup and age-restriction data; a movie requires director, cast, and censor ratings; an academic conference requires presentation schedules and speaker bios.
-- **High-Volume Telemetry:** User access logs, search telemetry, and booking audit trails must be recorded without degrading transactional checkout throughput.
-
-To resolve these opposing requirements, this project implements a **Polyglot Persistence Architecture** combining **PostgreSQL** (relational database engine) and **MongoDB Atlas** (cloud document store).
-
----
-
-## 2. Technology Stack & Technical Justifications
-
-### 2.1 Complete Technology Matrix
-
-| Layer | Technology | Key Capabilities / Role |
-| :--- | :--- | :--- |
-| **Relational Database** | **PostgreSQL 15+** | Relational transactional engine, ACID guarantees, constraint enforcement, row-level locking. |
-| **Document Store** | **MongoDB Atlas** | Cloud NoSQL document store, polymorphic event metadata, high-velocity append-only activity logging. |
-| **Backend Framework** | **FastAPI (Python 3.10+)** | High-concurrency ASGI web framework, strict schema validation via Pydantic v2, OpenAPI/Swagger generation. |
-| **Relational ORM** | **SQLAlchemy 2.0** | Object-Relational Mapping, query compilation, explicit connection session pooling. |
-| **Database Drivers** | **Psycopg 3 & PyMongo** | Low-level C/Python drivers for PostgreSQL and MongoDB with fail-fast connection timeouts. |
-| **Authentication & Security** | **OAuth2, JWT, Passlib (Bcrypt)** | Cryptographic salt-and-hash password storage, stateless JSON Web Tokens. |
-| **Frontend UI** | **Vanilla HTML5, CSS3, ES6+ JavaScript** | Lightweight single-page interface with interactive SVG/DOM visual seat-grid selection. |
-| **Testing & Verification** | **Pytest & HTTPX** | Automated concurrency stress testing, ACID boundary verification, unit tests. |
+# Table of Contents
+1. [Exact Demarcation: Where PostgreSQL and MongoDB Atlas Are Used](#1-exact-demarcation-where-postgresql-and-mongodb-atlas-are-used)
+   - [1.1 Where PostgreSQL is Used (Database, Tables, Workflows, APIs)](#11-where-postgresql-is-used)
+   - [1.2 Where MongoDB Atlas is Used (Collections, Fields, Endpoints, Logging)](#12-where-mongodb-atlas-is-used)
+   - [1.3 Cross-Database Integration Architecture](#13-cross-database-integration-architecture)
+2. [Exhaustive Relational Architecture & Relations Breakdown](#2-exhaustive-relational-architecture--relations-breakdown)
+   - [2.1 Relational Schema Tables & Attributes](#21-relational-schema-tables--attributes)
+   - [2.2 In-Depth Breakdown of Every Single Relation (16 Relations)](#22-in-depth-breakdown-of-every-single-relation)
+3. [Normalization: Where and How Each Normal Form is Resolved](#3-normalization-where-and-how-each-normal-form-is-resolved)
+   - [3.1 Where and How 1NF is Resolved](#31-where-and-how-1nf-is-resolved)
+   - [3.2 Where and How 2NF is Resolved](#32-where-and-how-2nf-is-resolved)
+   - [3.3 Where and How 3NF is Resolved](#33-where-and-how-3nf-is-resolved)
+   - [3.4 Where and How BCNF is Resolved](#34-where-and-how-bcnf-is-resolved)
+   - [3.5 Deliberate Denormalization & Integrity Guardrails](#35-deliberate-denormalization--integrity-guardrails)
+4. [Concurrency Control & Transaction Safety Mechanics](#4-concurrency-control--transaction-safety-mechanics)
+   - [4.1 Assigned Seat Atomic Conditional Locking](#41-assigned-seat-atomic-conditional-locking)
+   - [4.2 General Admission Tier Capacity Concurrency](#42-general-admission-tier-capacity-concurrency)
+   - [4.3 Pessimistic Row Locking (`SELECT ... FOR UPDATE`)](#43-pessimistic-row-locking-select--for-update)
+   - [4.4 Auto-Expiry & Background Inventory Cleanup](#44-auto-expiry--background-inventory-cleanup)
+5. [Data Flow Diagrams (DFD)](#5-data-flow-diagrams-dfd)
+   - [5.1 DFD Level 0 (Context Diagram)](#51-dfd-level-0-context-diagram)
+   - [5.2 DFD Level 1 (System Subsystems Breakdown)](#52-dfd-level-1-system-subsystems-breakdown)
+   - [5.3 DFD Level 2 (Reservation & Checkout Engine Deep Dive)](#53-dfd-level-2-reservation--checkout-engine-deep-dive)
+6. [SQL Evidence Queries & Operational Scripts](#6-sql-evidence-queries--operational-scripts)
 
 ---
 
-### 2.2 Why PostgreSQL for the Core Engine?
+# 1. Exact Demarcation: Where PostgreSQL and MongoDB Atlas Are Used
 
-PostgreSQL was chosen as the **single source of truth** for identity, catalog structure, seat inventory, bookings, and financial records due to fundamental DBMS principles:
+The system implements a strict **Polyglot Persistence Architecture**. Below is the exact mapping of where each database engine is deployed, which files interact with it, and which application workflows it governs.
 
-#### 1. Full ACID Compliance
-- **Atomicity:** When a customer books 3 seats, either all 3 are reserved and the booking header is created, or the entire operation rolls back. Partial bookings are structurally impossible.
-- **Consistency:** Declarative schema constraints (Foreign Keys, Unique constraints, Check constraints, and Enums) guarantee that invalid states cannot be committed to disk, regardless of application-layer bugs.
-- **Isolation:** Through PostgreSQL's Multi-Version Concurrency Control (MVCC) and explicit row locking mechanisms, competing transactions are isolated to prevent dirty reads, non-repeatable reads, and write skew.
-- **Durability:** Write-Ahead Logging (WAL) ensures committed bookings survive hardware or power crashes.
+---
 
-#### 2. Deterministic Concurrency Control (Zero Double-Booking)
-In a ticketing application, the primary failure mode is **overbooking** (selling the same seat twice). PostgreSQL provides atomic conditional row updates:
+## 1.1 Where PostgreSQL is Used
+
+PostgreSQL acts as the **primary transactional engine and authoritative source of truth**. Every financial transaction, seat reservation, security credential, and structural entity is stored in PostgreSQL.
+
+### Specific Workflows, Tables, and Files:
+1. **User Authentication & Identity (`users` table):**
+   - *File:* `backend/app/api/routes/auth.py`, `backend/app/models/models.py`
+   - *Where:* Registration (`POST /api/auth/register`), Login (`POST /api/auth/login`), Profile retrieval (`GET /api/auth/me`).
+   - *What it handles:* User roles (`user`, `organizer`, `venue_owner`, `admin`), Bcrypt password hashes, and active status.
+2. **Venue Physical Hierarchy (`venues`, `venue_sections`, `seats` tables):**
+   - *File:* `backend/app/api/routes/events.py`
+   - *Where:* Venue setup (`POST /api/venues`), layout inspection (`GET /api/venues/{venue_id}`).
+   - *What it handles:* Physical seat layout. When a venue owner configures a venue with 50 seats in Section "Orchestra", PostgreSQL inserts 1 row in `venues`, 1 row in `venue_sections`, and 50 discrete rows in `seats`.
+3. **Event Catalog & Showtimes (`events`, `event_categories`, `event_schedules` tables):**
+   - *File:* `backend/app/api/routes/events.py`
+   - *Where:* Event browsing (`GET /api/events`), Event creation (`POST /api/events`), Showtime creation (`POST /api/events/{event_id}/schedules`).
+   - *What it handles:* Linking organizers, categories, venues, and specific start/end timestamps.
+4. **Showtime Inventory (`event_seats`, `event_ticket_types` tables):**
+   - *File:* `backend/app/api/routes/events.py`, `backend/app/api/routes/bookings.py`
+   - *Where:* Schedule generation (`POST /api/events/{event_id}/schedules`), seat map inspection (`GET /api/schedules/{schedule_id}/seats`).
+   - *What it handles:* Replicating physical seats into schedule-specific inventory instances (`event_seats`) with status (`AVAILABLE`, `HELD`, `BOOKED`) and price. For general admission, it tracks `quantity`, `reserved_count`, and `sold_count` in `event_ticket_types`.
+5. **Reservation & Checkout Transactions (`bookings`, `booking_items`, `payments` tables):**
+   - *File:* `backend/app/api/routes/bookings.py`
+   - *Where:* Booking creation (`POST /api/bookings`), checkout confirmation (`POST /api/bookings/{booking_id}/pay`), booking cancellation (`POST /api/bookings/{booking_id}/cancel`), booking cleanup (`cleanup_expired_bookings`).
+   - *What it handles:* Atomic seat status transition from `AVAILABLE` to `HELD` or `BOOKED`, creation of line items in `booking_items` with prices paid, generating unique `booking_ref` strings, and recording payment records.
+
+---
+
+## 1.2 Where MongoDB Atlas is Used
+
+MongoDB Atlas is deployed strictly for **non-relational, flexible document storage** and **high-speed, append-only operational telemetry**. It never participates in ACID reservation locks.
+
+### Specific Collections, Fields, and Files:
+1. **`event_metadata` Collection:**
+   - *File:* `backend/app/db/mongodb.py`, `backend/app/api/routes/events.py`
+   - *Where:* `GET /api/events/{event_id}/metadata`, `PUT /api/organizer/events/{event_id}/metadata`.
+   - *Document Schema:*
+     ```json
+     {
+       "_id": ObjectId("6719b0f4e1234567890abcd1"),
+       "event_id": 1,
+       "artist_lineup": ["Coldplay", "Radiohead"],
+       "doors_open": "18:00",
+       "age_limit": 18,
+       "dress_code": "Casual",
+       "tags": ["rock", "live", "festival"],
+       "faq": [
+         {"q": "Are cameras permitted?", "a": "Professional equipment is banned."}
+       ],
+       "social_links": {
+         "website": "https://musicfest.example.com",
+         "instagram": "https://instagram.com/musicfest"
+       },
+       "custom_notes": "Rain or shine outdoor venue. Bring raincoats.",
+       "updated_at": ISODate("2026-11-20T11:49:00Z")
+     }
+     ```
+   - *What it handles:* Storing unstructured, category-specific attributes that vary between concerts, movies, conferences, and sports. Storing this in PostgreSQL would require wide, sparse tables with dozens of `NULL` columns or the slow EAV anti-pattern.
+2. **`activity_logs` Collection:**
+   - *File:* `backend/app/db/mongodb.py`, called from `backend/app/api/routes/bookings.py`
+   - *Where:* Triggered by `log_activity(action, user_id, booking_id)` inside:
+     - Booking created: `log_activity("booking_created", current_user.id, booking.id)`
+     - Payment success: `log_activity("payment_succeeded", current_user.id, booking.id)`
+     - Payment failure: `log_activity("payment_failed", current_user.id, booking.id)`
+     - Booking cancellation: `log_activity("booking_cancelled", current_user.id, booking.id)`
+     - Booking expiration: `log_activity("booking_expired", user_id, booking_id)`
+   - *Document Schema:*
+     ```json
+     {
+       "_id": ObjectId("6719b13ae1234567890abcd2"),
+       "action": "booking_created",
+       "user_id": 14,
+       "booking_id": 88,
+       "created_at": ISODate("2026-11-22T05:15:20.123Z")
+     }
+     ```
+   - *What it handles:* High-throughput audit trails. Because these events are append-only, writing them to MongoDB offloads heavy write-I/O from PostgreSQL's transactional write-ahead logs (WAL).
+
+---
+
+## 1.3 Cross-Database Integration Architecture
+
+The integration between PostgreSQL and MongoDB is **loosely coupled via integer keys**:
+- MongoDB documents reference PostgreSQL via the indexed integer field `"event_id": <int>`, `"user_id": <int>`, or `"booking_id": <int>`.
+- **Fault-Isolation Rule:** If MongoDB Atlas goes down or network latency spikes, the PostgreSQL transaction proceeds without failure. `log_activity()` wraps MongoDB writes in a `try...except PyMongoError` block:
+  ```python
+  try:
+      get_activity_logs_collection().insert_one({...})
+  except PyMongoError:
+      logger.exception("Could not persist MongoDB activity event")
+  ```
+- **Connection Guard:** The PyMongo client specifies `serverSelectionTimeoutMS=3000` so that API endpoints fail fast within 3 seconds instead of hanging the HTTP worker for 30 seconds if Atlas is unreachable.
+
+---
+
+# 2. Exhaustive Relational Architecture & Relations Breakdown
+
+## 2.1 Relational Schema Tables & Attributes
+
+```
+[users] 1 -- * [events] (as organizer)
+[users] 1 -- * [venues] (as owner)
+[users] 1 -- * [bookings] (as customer)
+[event_categories] 1 -- * [events]
+[venues] 1 -- * [venue_sections]
+[venues] 1 -- * [events]
+[venue_sections] 1 -- * [seats]
+[events] 1 -- * [event_schedules]
+[event_schedules] 1 -- * [event_seats]
+[seats] 1 -- * [event_seats]
+[event_schedules] 1 -- * [event_ticket_types]
+[bookings] 1 -- * [booking_items]
+[event_seats] 1 -- * [booking_items]
+[event_ticket_types] 1 -- * [booking_items]
+[event_schedules] 1 -- * [booking_items]
+[bookings] 1 -- * [payments]
+```
+
+---
+
+## 2.2 In-Depth Breakdown of Every Single Relation (16 Relations)
+
+Below is the complete analysis of all sixteen individual relationships in the schema:
+
+### 1. `users` (Organizer) $\rightarrow$ `events`
+- **Tables Involved:** `users` (Parent) and `events` (Child)
+- **Keys:** `users.id` (PK) $\leftrightarrow$ `events.organizer_id` (FK)
+- **Cardinality:** `1 : N` (One organizer can create many events; each event is owned by exactly one organizer user).
+- **Referential Action:** Implicit `RESTRICT` / No Action. An organizer user cannot be deleted from `users` if they still own active events in the catalog.
+- **Application Mechanics:**
+  - When an organizer creates an event via `POST /api/events`, the server checks `current_user.role in ('organizer', 'admin')` and automatically assigns `events.organizer_id = current_user.id`.
+  - When organizers view their dashboard, the query runs `SELECT * FROM events WHERE organizer_id = :user_id`.
+
+### 2. `users` (Venue Owner) $\rightarrow$ `venues`
+- **Tables Involved:** `users` (Parent) and `venues` (Child)
+- **Keys:** `users.id` (PK) $\leftrightarrow$ `venues.owner_user_id` (FK)
+- **Cardinality:** `1 : N` (One venue owner can own multiple venues; each venue is owned by at most one user).
+- **Referential Action:** `ON DELETE SET NULL`. If a venue owner account is deleted, the physical venue remains in the system with `owner_user_id = NULL` to preserve historical events, seating charts, and audit records.
+- **Application Mechanics:**
+  - Enforced in `POST /api/venues`: only users with `role = 'venue_owner'` or `'admin'` can register a venue.
+  - When editing a venue or updating metadata, the backend verifies `venue.owner_user_id == current_user.id`, returning `HTTP 403 Forbidden` if another user tries to modify it.
+
+### 3. `users` (Customer) $\rightarrow$ `bookings`
+- **Tables Involved:** `users` (Parent) and `bookings` (Child)
+- **Keys:** `users.id` (PK) $\leftrightarrow$ `bookings.user_id` (FK)
+- **Cardinality:** `1 : N` (One customer can place multiple bookings; each booking belongs to one customer).
+- **Referential Action:** `RESTRICT`. A user with existing bookings cannot be deleted from the database, protecting financial audit compliance.
+- **Application Mechanics:**
+  - When a customer checks out via `POST /api/bookings`, the JWT token extracts `current_user.id`, binding the booking to their account.
+  - On `GET /api/bookings`, the query executes `SELECT * FROM bookings WHERE user_id = :user_id ORDER BY created_at DESC`.
+
+### 4. `event_categories` $\rightarrow$ `events`
+- **Tables Involved:** `event_categories` (Parent) and `events` (Child)
+- **Keys:** `event_categories.id` (PK) $\leftrightarrow$ `events.category_id` (FK)
+- **Cardinality:** `1 : N` (One category contains many events; each event belongs to one primary category).
+- **Referential Action:** `RESTRICT`. A category (e.g., "Concerts") cannot be deleted if there are events referencing it.
+- **Application Mechanics:**
+  - Prevents category spelling typos ("Concert", "concert", "Live Concert") by normalizing categories into a lookup table.
+  - Powers category filtering on the homepage: `SELECT * FROM events WHERE category_id = :category_id`.
+
+### 5. `venues` $\rightarrow$ `venue_sections`
+- **Tables Involved:** `venues` (Parent) and `venue_sections` (Child)
+- **Keys:** `venues.id` (PK) $\leftrightarrow$ `venue_sections.venue_id` (FK)
+- **Cardinality:** `1 : N` (One venue has multiple sections; each section belongs to one venue).
+- **Referential Action:** `ON DELETE CASCADE`. If a venue is deleted, all its structural sections are deleted automatically.
+- **Application Mechanics:**
+  - Allows venues to have diverse zones (e.g., "VIP Box", "Balcony", "General Standing Lawn").
+  - Each section defines its own `inventory_mode` (`assigned` or `general`) and capacity (`total_seats`).
+
+### 6. `venues` $\rightarrow$ `events`
+- **Tables Involved:** `venues` (Parent) and `events` (Child)
+- **Keys:** `venues.id` (PK) $\leftrightarrow$ `events.venue_id` (FK)
+- **Cardinality:** `1 : N` (One venue can host multiple events across the year; each event is hosted at one venue).
+- **Referential Action:** `RESTRICT`. A venue cannot be deleted if it is linked to scheduled events.
+- **Application Mechanics:**
+  - When an event is created, `venue_id` is validated to ensure the venue exists.
+  - Enables city-based searching: `SELECT e.* FROM events e JOIN venues v ON v.id = e.venue_id WHERE v.city ILIKE :city`.
+
+### 7. `venue_sections` $\rightarrow$ `seats`
+- **Tables Involved:** `venue_sections` (Parent) and `seats` (Child)
+- **Keys:** `venue_sections.id` (PK) $\leftrightarrow$ `seats.section_id` (FK)
+- **Cardinality:** `1 : N` (One section contains many physical seats; each seat is fixed in one section).
+- **Referential Action:** `ON DELETE CASCADE`. If a section is removed from a venue layout, all its physical seats are purged.
+- **Constraint:** `UNIQUE (section_id, seat_number)` guarantees that within the same section, no two seats have the same number (e.g., only one "A-1" in Balcony).
+- **Application Mechanics:**
+  - When a venue owner defines a section with 100 seats, the system generates seats labeled "A-1" through "J-10" and bulk-inserts them into `seats`.
+
+### 8. `events` $\rightarrow$ `event_schedules`
+- **Tables Involved:** `events` (Parent) and `event_schedules` (Child)
+- **Keys:** `events.id` (PK) $\leftrightarrow$ `event_schedules.event_id` (FK)
+- **Cardinality:** `1 : N` (One event has multiple showtime schedules; each schedule is a time slot for one event).
+- **Referential Action:** `ON DELETE CASCADE`. Deleting an event purges all associated showtimes.
+- **Application Mechanics:**
+  - Enables recurring events (e.g., a movie running at 2:00 PM, 6:00 PM, and 9:30 PM).
+  - Each schedule record holds its own `start_time`, `end_time`, and `base_price`.
+
+### 9. `event_schedules` $\rightarrow$ `event_seats`
+- **Tables Involved:** `event_schedules` (Parent) and `event_seats` (Child)
+- **Keys:** `event_schedules.id` (PK) $\leftrightarrow$ `event_seats.schedule_id` (FK)
+- **Cardinality:** `1 : N` (One showtime schedule contains many inventory seat entries; each inventory seat entry belongs to one showtime).
+- **Referential Action:** `ON DELETE CASCADE`. Deleting a schedule cleans up all its inventory rows.
+- **Application Mechanics:**
+  - When an organizer creates a schedule for an event in an assigned-seating venue, the system runs an `INSERT INTO event_seats (schedule_id, seat_id, price, status)` for every physical seat in that venue.
+  - Represents the live bookable inventory for that specific performance.
+
+### 10. `seats` $\rightarrow$ `event_seats`
+- **Tables Involved:** `seats` (Parent) and `event_seats` (Child)
+- **Keys:** `seats.id` (PK) $\leftrightarrow$ `event_seats.seat_id` (FK)
+- **Cardinality:** `1 : N` (One physical chair is mapped to many showtimes across the year; each inventory row represents one physical chair at one showtime).
+- **Referential Action:** `ON DELETE CASCADE`. Deleting a physical chair removes its future inventory instances.
+- **Constraint:** `UNIQUE (schedule_id, seat_id)` prevents the database from ever creating duplicate inventory rows for the same physical seat in the same show.
+- **Application Mechanics:**
+  - Resolves the M:N relationship between `event_schedules` and `seats`.
+
+### 11. `event_schedules` $\rightarrow$ `event_ticket_types`
+- **Tables Involved:** `event_schedules` (Parent) and `event_ticket_types` (Child)
+- **Keys:** `event_schedules.id` (PK) $\leftrightarrow$ `event_ticket_types.schedule_id` (FK)
+- **Cardinality:** `1 : N` (One showtime can offer multiple general admission tiers; each tier belongs to one showtime).
+- **Referential Action:** `ON DELETE CASCADE`.
+- **Constraint:** `UNIQUE (schedule_id, name)` ensures tier names (e.g., "Early Bird", "VIP Pass") are unique within a showtime.
+- **Application Mechanics:**
+  - Used for non-assigned seating events (festivals, conferences).
+  - Enforces `CHECK (reserved_count + sold_count <= quantity)`.
+
+### 12. `bookings` $\rightarrow$ `booking_items`
+- **Tables Involved:** `bookings` (Parent) and `booking_items` (Child)
+- **Keys:** `bookings.id` (PK) $\leftrightarrow$ `booking_items.booking_id` (FK)
+- **Cardinality:** `1 : N` (One booking contains 1 to 10 line items; each line item belongs to one booking order).
+- **Referential Action:** `ON DELETE CASCADE`. If a booking is deleted, its individual line items are deleted.
+- **Application Mechanics:**
+  - Implements the Master-Detail pattern. When a user books 3 seats, 1 record is created in `bookings` ($total\_amount = \$300$), and 3 distinct rows are created in `booking_items` ($price\_paid = \$100$ each).
+
+### 13. `event_seats` $\rightarrow$ `booking_items`
+- **Tables Involved:** `event_seats` (Parent) and `booking_items` (Child)
+- **Keys:** `event_seats.id` (PK) $\leftrightarrow$ `booking_items.event_seat_id` (FK)
+- **Cardinality:** `1 : N` (One inventory seat can appear in historical booking line items; each assigned booking item references one seat).
+- **Referential Action:** `RESTRICT` / Default. An inventory seat with booking records cannot be deleted.
+- **Constraint:** In `booking_items`, `CHECK ((event_seat_id IS NOT NULL AND ticket_type_id IS NULL AND quantity = 1) OR ...)` guarantees that if `event_seat_id` is set, `quantity` is strictly 1.
+
+### 14. `event_ticket_types` $\rightarrow$ `booking_items`
+- **Tables Involved:** `event_ticket_types` (Parent) and `booking_items` (Child)
+- **Keys:** `event_ticket_types.id` (PK) $\leftrightarrow$ `booking_items.ticket_type_id` (FK)
+- **Cardinality:** `1 : N` (One ticket tier can be booked by multiple orders; each GA line item references one ticket tier).
+- **Referential Action:** `RESTRICT`. Prevents deleting a ticket tier while orders exist for it.
+- **Application Mechanics:**
+  - Handles general admission orders where `quantity >= 1`.
+
+### 15. `event_schedules` $\rightarrow$ `booking_items`
+- **Tables Involved:** `event_schedules` (Parent) and `booking_items` (Child)
+- **Keys:** `event_schedules.id` (PK) $\leftrightarrow$ `booking_items.schedule_id` (FK)
+- **Cardinality:** `1 : N` (One showtime has many booking line items; each line item references its showtime).
+- **Referential Action:** `RESTRICT`.
+- **Application Mechanics:**
+  - Enables direct joins between schedules and line items for sales reports without needing to join through `event_seats`.
+  - The application validates that all items in a single booking belong to the exact same `schedule_id`.
+
+### 16. `bookings` $\rightarrow$ `payments`
+- **Tables Involved:** `bookings` (Parent) and `payments` (Child)
+- **Keys:** `bookings.id` (PK) $\leftrightarrow$ `payments.booking_id` (FK)
+- **Cardinality:** `1 : N` (One booking can have multiple payment attempts; each payment attempt belongs to one booking).
+- **Referential Action:** `ON DELETE CASCADE`.
+- **Application Mechanics:**
+  - When payment is attempted (`POST /api/bookings/{id}/pay`), a row is inserted in `payments` with `amount`, `status` (`SUCCESS` or `FAILED`), and `method`.
+  - If a user fails payment twice and succeeds on the third attempt, `payments` retains all 3 historical records for accounting audits, while `bookings.status` moves to `CONFIRMED`.
+
+---
+
+# 3. Normalization: Where and How Each Normal Form is Resolved
+
+This section details **specifically where each Normal Form was violated in an unnormalized baseline design** and **how the schema resolves that violation**.
+
+---
+
+## 3.1 Where and How 1NF is Resolved
+
+### The Flaw in an Unnormalized Design:
+In a naive spreadsheet or flat relational design, developers frequently store multi-valued attributes:
+1. Storing booked seats as a comma-separated string inside the booking table: `bookings(id, user_name, seat_numbers)`, where `seat_numbers = 'A1, A2, A3'`.
+2. Storing category tags as an array or comma-separated string in events: `events(id, title, categories)`, where `categories = 'Concert, Live Music, Rock'`.
+
+### Why This Fails:
+- Values are non-atomic.
+- Querying whether seat "A2" is already booked requires string operations (`LIKE '%A2%'`), which cannot use B-Tree indexes, causes full table scans, and produces false positive matches (e.g., matching "AA2" or "A20").
+- Foreign key constraints cannot be applied to individual elements inside a delimited string.
+
+### Where and How Our Schema Resolves 1NF:
+1. **Atomic Seats:** Every single physical chair is an independent, atomic tuple in the `seats` table:
+   ```sql
+   INSERT INTO seats (section_id, seat_number) VALUES (1, 'A1'), (1, 'A2'), (1, 'A3');
+   ```
+2. **Atomic Booking Line Items:** Rather than a string list in `bookings`, every seat reserved creates an atomic line item in `booking_items`:
+   ```sql
+   -- User books A1 and A2 -> exactly two atomic rows in booking_items
+   INSERT INTO booking_items (booking_id, event_seat_id, quantity, price_paid) VALUES (10, 101, 1, 50.00);
+   INSERT INTO booking_items (booking_id, event_seat_id, quantity, price_paid) VALUES (10, 102, 1, 50.00);
+   ```
+3. **Atomic Category Linkage:** Each event row in `events` links to a single atomic foreign key `category_id REFERENCES event_categories(id)`.
+
+---
+
+## 3.2 Where and How 2NF is Resolved
+
+### The Flaw in an Unnormalized Design:
+2NF applies to tables with composite candidate keys. A violation occurs when a non-key attribute depends on **only a subset** of the composite key (Partial Dependency).
+
+Consider a naive schedule inventory table using a natural composite primary key:
+`inventory(schedule_id, seat_id, seat_number, section_name, venue_name, seat_price, seat_status)`
+- Composite Candidate Key: `(schedule_id, seat_id)`
+- `seat_price` and `seat_status` depend on the *entire* key: a price and availability are specific to *both* that showtime and that seat.
+- However, `seat_number` and `section_name` depend **only on `seat_id`**, completely independent of `schedule_id`.
+
+### Why This Fails:
+- If a venue has 500 seats and hosts 100 shows, the string `seat_number = 'A1'` and `section_name = 'Balcony'` are repeated 100 times redundantly.
+- If a section is renamed, 50,000 rows must be updated.
+
+### Where and How Our Schema Resolves 2NF:
+We decomposed the partial dependencies across three distinct entities:
+1. **Surrogate Keys:** Every table is given an atomic surrogate primary key (`id SERIAL PRIMARY KEY`).
+2. **Decomposition into Physical Structure vs. Showtime Inventory:**
+   - Physical attributes (`seat_number`) are moved into `seats(id, section_id, seat_number)`. They depend exclusively on `seats.id`.
+   - Section attributes (`name`, `total_seats`) are moved into `venue_sections(id, venue_id, name)`.
+   - The associative table `event_seats(id, schedule_id, seat_id, status, price)` holds only attributes that depend on *both* the schedule and the seat.
+3. Natural multi-column uniqueness is maintained without partial dependency:
+   ```sql
+   ALTER TABLE seats ADD CONSTRAINT uq_seat UNIQUE (section_id, seat_number);
+   ALTER TABLE event_seats ADD CONSTRAINT uq_event_seat UNIQUE (schedule_id, seat_id);
+   ```
+
+---
+
+## 3.3 Where and How 3NF is Resolved
+
+### The Flaw in an Unnormalized Design:
+3NF requires eliminating **Transitive Dependencies** ($A \rightarrow B$ and $B \rightarrow C$, therefore non-key attribute $C$ is transitively dependent on primary key $A$).
+
+In a naive design, developers frequently store descriptive parent attributes in child tables for convenience:
+1. In `events(id, title, category_id, category_name)`: `id -> category_id` and `category_id -> category_name`.
+2. In `events(id, title, venue_id, venue_address, venue_city, venue_capacity)`: `id -> venue_id` and `venue_id -> (address, city, capacity)`.
+3. In `seats(id, seat_number, status, price)`: Trying to store showtime price and availability directly on the physical chair.
+
+### Why This Fails:
+- **Update Anomaly:** If a venue's capacity or city changes, every single event ever held at that venue must be modified.
+- **Insertion Anomaly:** You cannot create a category or record a venue address without scheduling an event.
+- **Deletion Anomaly:** If you delete all events at a venue, the venue's address and seating chart are erased.
+- **Physical Collision:** Storing `status` on `seats` means a chair cannot be `'BOOKED'` on Friday night and `'AVAILABLE'` on Saturday afternoon.
+
+### Where and How Our Schema Resolves 3NF:
+Every transitive dependency was eliminated by decomposing into dedicated relations:
+1. **Category Normalization:** `event_categories(id, name, description)` stores category descriptions. `events` retains only the foreign key `category_id`.
+2. **Venue Normalization:** `venues(id, name, address, city, capacity, venue_type, owner_user_id)` stores physical venue properties. `events` stores only `venue_id`.
+3. **Physical Seat vs. Schedule Inventory Separation:**
+   - `seats(id, section_id, seat_number)` stores physical chairs.
+   - `event_seats(id, schedule_id, seat_id, status, price)` stores schedule-specific inventory.
+   - Physical chair existence is completely decoupled from event scheduling.
+4. **Order Header vs. Order Detail:**
+   - `bookings(id, user_id, status, total_amount, booking_ref, created_at)` stores order-level metadata.
+   - `booking_items(id, booking_id, event_seat_id, ticket_type_id, schedule_id, quantity, price_paid)` stores itemized lines.
+5. **Payment Audit Separation:**
+   - Rather than storing `payment_method` and `payment_status` directly inside `bookings`, all payment attempts are stored in `payments(id, booking_id, amount, status, method, attempted_at)`.
+
+---
+
+## 3.4 Where and How BCNF is Resolved
+
+### Principle:
+A relation is in Boyce-Codd Normal Form (BCNF) if for every non-trivial functional dependency $X \rightarrow Y$, $X$ is a **superkey**.
+
+### Verification in Our Schema:
+In every table in the database, the determinants (left side of functional dependencies) are either the surrogate primary key (`id`) or an enforced unique candidate key:
+- In `users`: `id` is PK; `email` is UK. All attributes depend strictly on `id` or `email`.
+- In `seats`: `id` is PK; `(section_id, seat_number)` is UK.
+- In `event_seats`: `id` is PK; `(schedule_id, seat_id)` is UK.
+- In `event_ticket_types`: `id` is PK; `(schedule_id, name)` is UK.
+- In `bookings`: `id` is PK; `booking_ref` is UK.
+
+Because every determinant is a superkey, the relational schema achieves **BCNF**.
+
+---
+
+## 3.5 Deliberate Denormalization & Integrity Guardrails
+
+In pure relational theory, one could compute `sold_count` and `reserved_count` in `event_ticket_types` dynamically by running:
 ```sql
-UPDATE event_seats
-SET status = 'HELD'
-WHERE id = :seat_id AND status = 'AVAILABLE'
-RETURNING id;
+SELECT COUNT(*) FROM booking_items WHERE ticket_type_id = :tier_id;
 ```
-If two concurrent worker threads execute this simultaneously, PostgreSQL's row-level lock ensures that the first transaction evaluates `status = 'AVAILABLE'` and succeeds; the second transaction blocks or sees the updated status and returns zero rows, triggering an immediate `HTTP 409 Conflict`.
+### Why We Chose Controlled Denormalization:
+During a high-concurrency ticket rush (e.g., concert tickets going on sale), executing an aggregate `COUNT(*)` across thousands of booking items locks tables and causes severe disk I/O bottlenecks.
 
-#### 3. Strict Relational Integrity
-- Cascading rules (`ON DELETE CASCADE`, `ON DELETE SET NULL`) maintain referential consistency automatically.
-- Check constraints enforce business rules at the storage engine level (e.g., ticket prices cannot be negative; sold tickets plus held tickets cannot exceed maximum capacity).
-
-#### 4. Complex Relational Joins & Financial Aggregations
-Querying customer order history requires joining `bookings`, `booking_items`, `event_seats`, `seats`, `venues`, and `events`. Relational query optimizers utilize B-Tree indices and hash joins to compute these results with minimal latency.
+### The Guardrail:
+We maintain `reserved_count` and `sold_count` as denormalized counters directly on `event_ticket_types`, but protect them using an engine-level check constraint:
+```sql
+CHECK (reserved_count >= 0 AND sold_count >= 0 AND reserved_count + sold_count <= quantity)
+```
+This enables single-statement, constant-time $O(1)$ atomic updates while preventing overselling.
 
 ---
 
-### 2.3 Why MongoDB Atlas for Metadata & Audit Logging?
+# 4. Concurrency Control & Transaction Safety Mechanics
 
-While PostgreSQL handles structured, transactional data, storing heterogeneous event attributes and audit logs in a purely relational schema introduces known database anti-patterns:
-- **EAV (Entity-Attribute-Value) Anti-Pattern:** Storing sparse key-value pairs in SQL tables leads to complex joins, loss of typing, and poor query performance.
-- **Wide Nullable Tables:** Creating 50 columns in an `events` table where 80% are NULL depending on event category wastes storage and degrades cache locality.
-- **Write-Contention from Telemetry:** Inserting append-only audit records into the transactional database competes for buffer pool memory and disk I/O against critical checkout transactions.
+The platform prevents duplicate bookings and maintains ACID guarantees through four specific mechanisms:
 
-MongoDB Atlas solves these issues through:
-
-#### 1. Polymorphic Document Schemas (`event_metadata`)
-Different event categories have completely divergent attribute structures:
-- **Movie:** `{ "director": "Christopher Nolan", "cast": ["Cillian Murphy", "Emily Blunt"], "imdb_rating": 8.9, "censor_rating": "PG-13", "subtitles": ["English", "Hindi"] }`
-- **Music Concert:** `{ "artist_lineup": ["Coldplay"], "gates_open": "17:00", "age_limit": 16, "prohibited_items": ["Cameras", "Bottles"] }`
-- **Workshop:** `{ "prerequisites": ["Laptop", "Python 3"], "materials_included": true, "instructor_bio": "..." }`
-
-In MongoDB, each event is represented as a BSON document linked by the integer `event_id`. Attributes can be added or mutated without executing `ALTER TABLE` DDL migrations or locking the PostgreSQL database.
-
-#### 2. High-Throughput Append-Only Audit Logging (`activity_logs`)
-Every user action (`booking_created`, `payment_succeeded`, `payment_failed`, `booking_cancelled`, `booking_expired`) is logged with an immutable timestamp. MongoDB handles high-velocity writes effortlessly without locking transactional tables.
-
-#### 3. Fault-Tolerant Boundary Isolation
-The MongoDB integration is intentionally designed to be **non-blocking** to core commerce:
-- If MongoDB Atlas experiences network latency or downtime, the transaction in PostgreSQL proceeds uninterrupted.
-- Fail-fast timeouts (`serverSelectionTimeoutMS = 3000`) ensure checkout never hangs due to metadata delays.
-
----
-
-### 2.4 Why Polyglot Persistence? (Relational vs Document Database Boundary)
-
-| Architectural Dimension | PostgreSQL (Relational) | MongoDB Atlas (Document) |
-| :--- | :--- | :--- |
-| **Domain Ownership** | Identity, Inventory, Bookings, Payments | Event Metadata, Audit & Activity Telemetry |
-| **Data Structure** | Highly structured, normalized tables (3NF) | Flexible, semi-structured BSON documents |
-| **Consistency Model** | Immediate Consistency (ACID) | Eventual Consistency / High Availability (CAP) |
-| **Concurrency Mechanism** | Row-level locks, `UPDATE ... RETURNING`, Foreign Keys | Atomic document updates (`$set`), append-only inserts |
-| **Failure Impact** | System stops checkout if down (Safety first) | Graceful degradation: users can still book if down |
-
----
-
-## 3. Relational Schema Architecture & Table Formats
-
-The PostgreSQL relational database contains 11 core tables and 4 custom enumeration types.
-
-```
-                           +------------------+
-                           |      users       |
-                           +------------------+
-                             /        |     \
-               (organizes)  /         |      \  (places)
-                           v          |       v
-                      +--------+      |     +----------+
-                      | events |      |     | bookings |
-                      +--------+      |     +----------+
-                       /   |   \      |       |      \
-     (categorizes)    /    |    \     |       |       \ (attempts)
-  +------------------+     |     \    |       |        v
-  | event_categories |     |      \   |       |    +----------+
-  +------------------+     |       \  |       |    | payments |
-                           |        v v       |    +----------+
-                           |      +--------+  |
-                           |      | venues |  |
-                           |      +--------+  |
-                           |          |       |
-                           |          v       |
-                           |   +----------------+
-                           |   | venue_sections |
-                           |   +----------------+
-                           |          |
-                           |          v
-                           |      +-------+
-                           |      | seats |
-                           |      +-------+
-                           v          |
-                  +-----------------+ |
-                  | event_schedules | |
-                  +-----------------+ |
-                    /        \        |
-      (offers)     /          \       v
-                  v            v  +-------------+
-  +--------------------+       |  | event_seats |
-  | event_ticket_types |       |  +-------------+
-  +--------------------+       |    /
-              \                |   /
-               v               v  v
-              +----------------------+
-              |    booking_items     |
-              +----------------------+
-```
-
-### 3.1 Enumerations
-1. `user_role`: `'user'`, `'organizer'`, `'venue_owner'`, `'admin'`
-2. `seat_status`: `'AVAILABLE'`, `'HELD'`, `'BOOKED'`
-3. `booking_status`: `'PENDING'`, `'CONFIRMED'`, `'FAILED'`, `'CANCELLED'`
-4. `payment_status`: `'PENDING'`, `'SUCCESS'`, `'FAILED'`, `'REFUNDED'`
-
----
-
-### 3.2 Detailed Relational Table Specifications
-
-#### 1. `users` Table
-Stores authenticated account records across all system personas.
-```sql
-CREATE TABLE users (
-    id               SERIAL PRIMARY KEY,
-    name             VARCHAR(100) NOT NULL,
-    email            VARCHAR(255) NOT NULL UNIQUE,
-    hashed_password  VARCHAR(255) NOT NULL,
-    phone            VARCHAR(30),
-    business_name    VARCHAR(200),
-    role             user_role    NOT NULL DEFAULT 'user',
-    is_active        BOOLEAN      NOT NULL DEFAULT TRUE,
-    created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-);
-```
-
-#### 2. `event_categories` Table
-Look-up classification table preventing category text duplication in event rows.
-```sql
-CREATE TABLE event_categories (
-    id          SERIAL PRIMARY KEY,
-    name        VARCHAR(100) NOT NULL UNIQUE,
-    description TEXT
-);
-```
-
-#### 3. `venues` Table
-Physical or outdoor locations managed by venue owners.
-```sql
-CREATE TABLE venues (
-    id                 SERIAL PRIMARY KEY,
-    name               VARCHAR(200) NOT NULL,
-    address            TEXT,
-    city               VARCHAR(100),
-    capacity           INTEGER CHECK (capacity > 0),
-    venue_type         VARCHAR(40) NOT NULL DEFAULT 'other',
-    layout_description TEXT,
-    banner_color       VARCHAR(20),
-    image_url          VARCHAR(1000),
-    owner_user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL
-);
-```
-
-#### 4. `venue_sections` Table
-Logical architectural zones within a venue (e.g., "Orchestra", "VIP Lounge", "Standing Lawn").
-```sql
-CREATE TABLE venue_sections (
-    id             SERIAL PRIMARY KEY,
-    venue_id       INTEGER NOT NULL REFERENCES venues(id) ON DELETE CASCADE,
-    name           VARCHAR(100) NOT NULL,
-    total_seats    INTEGER NOT NULL CHECK (total_seats > 0),
-    inventory_mode VARCHAR(20) NOT NULL DEFAULT 'assigned'
-                   CHECK (inventory_mode IN ('assigned', 'general'))
-);
-```
-
-#### 5. `seats` Table
-Persistent physical seat registry within a venue section.
-```sql
-CREATE TABLE seats (
-    id          SERIAL PRIMARY KEY,
-    section_id  INTEGER NOT NULL REFERENCES venue_sections(id) ON DELETE CASCADE,
-    seat_number VARCHAR(20) NOT NULL,
-    UNIQUE (section_id, seat_number)
-);
-```
-
-#### 6. `events` Table
-Top-level event listing associated with an organizer, category, and venue.
-```sql
-CREATE TABLE events (
-    id           SERIAL PRIMARY KEY,
-    title        VARCHAR(200) NOT NULL,
-    description  TEXT,
-    banner_color VARCHAR(20),
-    category_id  INTEGER NOT NULL REFERENCES event_categories(id),
-    venue_id     INTEGER NOT NULL REFERENCES venues(id),
-    organizer_id INTEGER NOT NULL REFERENCES users(id),
-    is_active    BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-```
-
-#### 7. `event_schedules` Table
-Specific showtime instances of an event. Enables recurring daily/weekly shows.
-```sql
-CREATE TABLE event_schedules (
-    id         SERIAL PRIMARY KEY,
-    event_id   INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-    start_time TIMESTAMPTZ NOT NULL,
-    end_time   TIMESTAMPTZ,
-    base_price NUMERIC(10,2) NOT NULL CHECK (base_price >= 0)
-);
-```
-
-#### 8. `event_seats` Table (Assigned Seating Inventory)
-Associates a reusable physical seat with a specific schedule instance to maintain reservation state and schedule-specific pricing.
-```sql
-CREATE TABLE event_seats (
-    id          SERIAL PRIMARY KEY,
-    schedule_id INTEGER NOT NULL REFERENCES event_schedules(id) ON DELETE CASCADE,
-    seat_id     INTEGER NOT NULL REFERENCES seats(id) ON DELETE CASCADE,
-    status      seat_status NOT NULL DEFAULT 'AVAILABLE',
-    price       NUMERIC(10,2) NOT NULL CHECK (price >= 0),
-    UNIQUE (schedule_id, seat_id)
-);
-```
-
-#### 9. `event_ticket_types` Table (General Admission / Tiered Capacity)
-Manages general admission tiers (e.g., "Silver", "Gold", "Early Bird") for events without assigned physical seats.
-```sql
-CREATE TABLE event_ticket_types (
-    id             SERIAL PRIMARY KEY,
-    schedule_id    INTEGER NOT NULL REFERENCES event_schedules(id) ON DELETE CASCADE,
-    name           VARCHAR(100) NOT NULL,
-    price          NUMERIC(10,2) NOT NULL CHECK (price >= 0),
-    quantity       INTEGER NOT NULL CHECK (quantity > 0),
-    reserved_count INTEGER NOT NULL DEFAULT 0 CHECK (reserved_count >= 0),
-    sold_count     INTEGER NOT NULL DEFAULT 0 CHECK (sold_count >= 0),
-    CHECK (reserved_count + sold_count <= quantity),
-    UNIQUE (schedule_id, name)
-);
-```
-
-#### 10. `bookings` Table
-Transaction header placed by a customer.
-```sql
-CREATE TABLE bookings (
-    id           SERIAL PRIMARY KEY,
-    user_id      INTEGER NOT NULL REFERENCES users(id),
-    status       booking_status NOT NULL DEFAULT 'PENDING',
-    total_amount NUMERIC(10,2) NOT NULL CHECK (total_amount >= 0),
-    booking_ref  VARCHAR(20)    NOT NULL UNIQUE,
-    created_at   TIMESTAMPTZ    NOT NULL DEFAULT NOW()
-);
-```
-
-#### 11. `booking_items` Table
-Polymorphic line items for a booking. Can reference either an assigned seat or general admission passes.
-```sql
-CREATE TABLE booking_items (
-    id             SERIAL PRIMARY KEY,
-    booking_id     INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-    event_seat_id  INTEGER REFERENCES event_seats(id),
-    ticket_type_id INTEGER REFERENCES event_ticket_types(id),
-    schedule_id    INTEGER NOT NULL REFERENCES event_schedules(id),
-    quantity       INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
-    price_paid     NUMERIC(10,2) NOT NULL CHECK (price_paid >= 0),
-    CHECK (
-        (event_seat_id IS NOT NULL AND ticket_type_id IS NULL AND quantity = 1)
-        OR (event_seat_id IS NULL AND ticket_type_id IS NOT NULL AND quantity > 0)
-    )
-);
-```
-
-#### 12. `payments` Table
-Maintains simulated payment attempts and audit history per booking.
-```sql
-CREATE TABLE payments (
-    id           SERIAL PRIMARY KEY,
-    booking_id   INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-    amount       NUMERIC(10,2) NOT NULL CHECK (amount >= 0),
-    status       payment_status NOT NULL DEFAULT 'PENDING',
-    method       VARCHAR(50),
-    attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-```
-
----
-
-## 4. In-Depth Normalization Analysis (1NF to BCNF)
-
-A primary objective of this DBMS project is the systematic elimination of **update anomalies**, **insertion anomalies**, and **deletion anomalies** using formal database normalization theory.
-
----
-
-### 4.1 Theoretical Foundation & Anomalies
-Consider an unnormalized, flat spreadsheet representation of bookings:
-
-| BookingRef | CustName | CustEmail | EventTitle | CatName | VenueName | VenueCity | StartTime | SeatNo | SeatPrice | TotalAmt | PayStatus |
-|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|
-| BK-001 | Alice | a@ex.com | Rock Fest | Music | Arena X | Mumbai | 2026-12-01 | A1, A2 | 100, 100 | 200 | SUCCESS |
-| BK-002 | Bob | b@ex.com | Rock Fest | Music | Arena X | Mumbai | 2026-12-01 | A3 | 100 | 100 | PENDING |
-
-**Anomalies in this unnormalized state:**
-1. **Insertion Anomaly:** A venue owner cannot register physical seats in a venue without scheduling an event and booking a ticket.
-2. **Update Anomaly:** If the venue city changes from "Mumbai" to "Navi Mumbai", every single past and future booking row must be modified. Any missed row causes inconsistent data.
-3. **Deletion Anomaly:** If Alice cancels `BK-001` and the row is deleted, the fact that seat `A1` and `A2` exist in "Arena X" is permanently erased from the database.
-
----
-
-### 4.2 First Normal Form (1NF)
-> **Definition:** A relation $R$ is in 1NF if and only if all underlying domains contain only **atomic (indivisible) values**, and there are no repeating groups or multivalued attributes.
-
-#### Violations Resolved:
-- **No Multi-Valued Attributes:** In the flat model, seats were stored as comma-separated lists (`"A1, A2"`). This violates atomicity and prevents indexing or foreign key constraints.
-- **Resolution:**
-  - Individual physical seats are stored as atomic rows in `seats`.
-  - Individual reservation line items are stored as atomic single rows in `booking_items`.
-  - Event categories are not comma-separated arrays on the `events` table; each event links to a single `category_id`.
-
----
-
-### 4.3 Second Normal Form (2NF)
-> **Definition:** A relation $R$ is in 2NF if and only if it is in 1NF and **no non-prime attribute is partially dependent on any candidate key** of the relation (i.e., complete functional dependency on the entire candidate key).
-
-#### Violations Resolved:
-Consider a composite candidate key `(schedule_id, seat_id)`:
-- In an unnormalized table, attributes like `venue_name`, `venue_city`, and `seat_number` depend only on `seat_id` (or `venue_id`), not on the full key `(schedule_id, seat_id)`.
-- **Resolution:**
-  - The schema uses **Surrogate Primary Keys** (`id SERIAL PRIMARY KEY`) for every primary entity.
-  - Attributes describe solely that entity's key:
-    - Physical seat details (`seat_number`) reside in `seats` and depend solely on `seats.id`.
-    - Section attributes (`total_seats`, `inventory_mode`) depend solely on `venue_sections.id`.
-    - Natural multi-column uniqueness constraints are maintained:
-      $$\text{UNIQUE}(section\_id, seat\_number) \text{ on } seats$$
-      $$\text{UNIQUE}(schedule\_id, seat\_id) \text{ on } event\_seats$$
-
----
-
-### 4.4 Third Normal Form (3NF)
-> **Definition:** A relation $R$ is in 3NF if and only if it is in 2NF and **no non-prime attribute is transitively dependent on the primary key** (i.e., for every functional dependency $X \rightarrow Y$, either $X$ is a superkey, or $Y$ is a prime attribute).
-
-#### Violations Resolved:
-Transitive dependencies exist whenever $A \rightarrow B$ and $B \rightarrow C$ (where $A$ is the primary key and $B$ is a non-prime attribute):
-
-1. **Category Transitive Dependency:**
-   - *Violation:* `event_id -> category_name, category_description`
-   - *Dependency Chain:* `event_id -> category_id`, `category_id -> category_name`
-   - *Resolution:* Extracted to `event_categories(id, name, description)`. `events` retains only `category_id FK`.
-
-2. **Venue Location Transitive Dependency:**
-   - *Violation:* `event_id -> venue_address, venue_city, venue_capacity`
-   - *Dependency Chain:* `event_id -> venue_id`, `venue_id -> city, address, capacity`
-   - *Resolution:* Extracted to `venues(id, name, address, city, capacity, owner_user_id)`.
-
-3. **Physical Seat vs. Showtime Inventory Transitive Dependency:**
-   - *Violation:* Storing `seat_status` or `seat_price` directly on `seats`.
-   - *Problem:* A physical seat (Row A, Seat 12) is static and physical. Its status is not static: it may be AVAILABLE on Friday at 6 PM, BOOKED on Friday at 9 PM, and cost \$20 for a matinee but \$50 for a premiere.
-   - *Resolution:* Decomposed into two independent entities:
-     - `seats`: Physical structure (`id`, `section_id`, `seat_number`).
-     - `event_seats`: Dynamic showtime inventory (`id`, `schedule_id`, `seat_id`, `status`, `price`).
-
-4. **Booking Header vs. Line Items:**
-   - *Violation:* Storing seat references and line prices on `bookings`.
-   - *Resolution:* Decomposed into `bookings` (order header) and `booking_items` (order line items).
-
----
-
-### 4.5 Boyce-Codd Normal Form (BCNF) Analysis
-> **Definition:** A relation $R$ is in BCNF if and only if for every non-trivial functional dependency $X \rightarrow Y$, **$X$ is a superkey**.
-
-- In all schema tables (`users`, `venues`, `venue_sections`, `seats`, `events`, `event_schedules`, `event_seats`, `bookings`, `booking_items`, `payments`), the left-hand side of every functional dependency is either the table's surrogate primary key (`id`) or an enforced unique candidate key (e.g., `email` on `users`, `(section_id, seat_number)` on `seats`, `booking_ref` on `bookings`).
-- Because every determinant is a superkey, the relational schema satisfies **BCNF**.
-
----
-
-### 4.6 Controlled Pragmatic Design Decisions
-In database engineering, purely theoretical normalization is balanced against transactional performance:
-1. **General Admission Tier Counters:**
-   - In `event_ticket_types`, `reserved_count` and `sold_count` are stored as integers alongside `quantity`.
-   - *Pure Normalization View:* One could derive `sold_count` by executing `COUNT(*)` across `booking_items`.
-   - *DBMS Engineering Decision:* Running `COUNT(*)` across millions of rows during peak ticket sales causes read-locks and severe disk I/O bottlenecks. Storing atomic counters protected by:
-     $$\text{CHECK } (reserved\_count \ge 0 \text{ AND } sold\_count \ge 0 \text{ AND } reserved\_count + sold\_count \le quantity)$$
-     allows single-statement atomic decrement/increment updates (`UPDATE ... SET sold_count = sold_count + Q WHERE ...`) in constant time $O(1)$.
-
----
-
-## 5. Concurrency Control & Transaction Isolation
-
-The most critical database challenge in an event ticketing system is the **Double-Booking Race Condition**.
-
-### 5.1 The Race Condition Illustrated
-```
-Time   User A Transaction                        User B Transaction
-----+-----------------------------------------+-----------------------------------------
-T1   SELECT status FROM event_seats            |
-     WHERE id = 42; -> 'AVAILABLE'             |
-T2   |                                         SELECT status FROM event_seats
-     |                                         WHERE id = 42; -> 'AVAILABLE'
-T3   UPDATE event_seats SET status = 'HELD'    |
-     WHERE id = 42;                            |
-T4   |                                         UPDATE event_seats SET status = 'HELD'
-     |                                         WHERE id = 42; -- OVERWRITES! DOUBLE BOOKING!
-```
-
-### 5.2 The Project's Solution: Atomic Conditional Row-Locking
-The backend avoids naive read-then-write anti-patterns by executing an atomic update statement with qualification filters:
-
+### 4.1 Assigned Seat Atomic Conditional Locking
+When User 1 and User 2 select the same seat simultaneously:
 ```python
 claimed_ids = db.execute(
     update(EventSeat)
     .where(
         EventSeat.id.in_(body.event_seat_ids),
-        EventSeat.status == SeatStatus.available,
+        EventSeat.status == SeatStatus.available,  # Condition
     )
     .values(status=SeatStatus.held)
     .returning(EventSeat.id)
@@ -474,16 +454,13 @@ if len(claimed_ids) != len(body.event_seat_ids):
     db.rollback()
     raise HTTPException(status_code=409, detail="Seats already taken")
 ```
+- PostgreSQL serializes execution using an exclusive row lock (`X-Lock`).
+- The first transaction matches `status = 'AVAILABLE'`, updates it to `'HELD'`, and commits.
+- The second transaction evaluates the row; because `status` is now `'HELD'`, the filter returns 0 rows.
+- The backend verifies `len(claimed_ids) != len(requested)`, rolls back, and returns `HTTP 409 Conflict`.
 
-#### How PostgreSQL Handles This:
-1. When User A and User B issue the update simultaneously, PostgreSQL places an exclusive row-level lock (`X-Lock`) on row `id = 42` for the first transaction that reaches the engine.
-2. User A's transaction updates the status to `'HELD'`.
-3. When User B's statement executes on that row, PostgreSQL's Read Committed isolation level re-evaluates the `WHERE` condition. Because `status` is now `'HELD'` (no longer `'AVAILABLE'`), the row is omitted from the update.
-4. `claimed_ids` returns empty for User B.
-5. The application detects the mismatch, issues an immediate `db.rollback()`, and returns `HTTP 409 Conflict`. Zero duplicate bookings occur.
-
-### 5.3 General Admission Tier Concurrency
-For general admission tickets, the exact same mathematical atomicity is enforced:
+### 4.2 General Admission Tier Capacity Concurrency
+General admission capacity is reserved atomically using integer arithmetic in SQL:
 ```python
 ticket_id = db.execute(
     update(EventTicketType)
@@ -494,66 +471,195 @@ ticket_id = db.execute(
     .values(reserved_count=EventTicketType.reserved_count + selection.quantity)
     .returning(EventTicketType.id)
 ).scalar_one_or_none()
-```
-If the remaining inventory is less than `selection.quantity`, the query returns `None`, rolling back the transaction.
 
-### 5.4 Pessimistic Locking with `FOR UPDATE`
-During booking payment execution and booking cancellation, rows are locked explicitly to prevent concurrent modification:
+if ticket_id is None:
+    db.rollback()
+    raise HTTPException(status_code=409, detail="Not enough tickets remain in a selected tier")
+```
+
+### 4.3 Pessimistic Row Locking (`SELECT ... FOR UPDATE`)
+During payment confirmation and booking cancellations, the booking row is locked against concurrent mutations:
 ```python
 booking = db.execute(
     select(Booking).where(Booking.id == booking_id).with_for_update()
 ).scalar_one_or_none()
 ```
-This guarantees that no two concurrent requests can confirm, cancel, or refund the same booking simultaneously.
+This prevents race conditions where a customer cancels a booking at the exact millisecond a webhook confirms payment.
+
+### 4.4 Auto-Expiry & Background Inventory Cleanup
+- When a booking is placed without payment bypass, its seats are held in state `'HELD'`.
+- A 10-minute hold window is enforced (`settings.BOOKING_HOLD_MINUTES = 10`).
+- The background cleanup function `cleanup_expired_bookings(db)` identifies bookings created before `NOW() - 10 minutes` with status `'PENDING'`:
+  1. Updates `bookings.status = 'FAILED'`.
+  2. Updates all associated `event_seats.status = 'AVAILABLE'`.
+  3. Decrements `event_ticket_types.reserved_count`.
+  4. Commits the transaction and logs `"booking_expired"` to MongoDB.
 
 ---
 
-## 6. MongoDB Atlas Schema & Document Models
+# 5. Data Flow Diagrams (DFD)
 
-### 6.1 Collection: `event_metadata`
-Stores category-specific, unconstrained metadata documents referenced by the relational `event_id`.
+The following Data Flow Diagrams illustrate how information enters, moves through, and is persisted across the system.
 
-```json
-{
-  "_id": {"$oid": "6719b0f4e1234567890abcd1"},
-  "event_id": 1,
-  "artist_lineup": ["Arijit Singh", "Prateek Kuhad"],
-  "doors_open": "17:30",
-  "age_limit": 12,
-  "dress_code": "Smart Casual",
-  "tags": ["live", "acoustic", "concert"],
-  "faq": [
-    {"q": "Is parking available?", "a": "Yes, valet parking is available at Gate 2."},
-    {"q": "Are cameras allowed?", "a": "Professional DSLRs are strictly prohibited."}
-  ],
-  "social_links": {
-    "instagram": "https://instagram.com/livefest",
-    "spotify_playlist": "https://open.spotify.com/playlist/xyz"
-  },
-  "updated_at": {"$date": "2026-11-20T11:49:00.000Z"}
-}
-```
+---
 
-### 6.2 Collection: `activity_logs`
-High-speed append-only audit trail for compliance, security analysis, and user activity timelines.
+## 5.1 DFD Level 0 (Context Diagram)
 
-```json
-{
-  "_id": {"$oid": "6719b13ae1234567890abcd2"},
-  "action": "booking_created",
-  "user_id": 5,
-  "booking_id": 142,
-  "created_at": {"$date": "2026-11-22T05:15:20.123Z"}
-}
+The Context Diagram defines the system boundary, external human and system actors, and data stores.
+
+```mermaid
+flowchart TD
+    Guest[Guest User]
+    Customer[Authenticated Customer]
+    Organizer[Event Organizer]
+    VenueOwner[Venue Owner]
+    Admin[Platform Admin]
+
+    System((Multi-Event Booking Platform))
+
+    PG[(PostgreSQL Database)]
+    Mongo[(MongoDB Atlas)]
+
+    Guest -->|1. Browse events & view schedules| System
+    System -->|2. Event catalog & seat availability| Guest
+
+    Customer -->|3. Register / Login credentials| System
+    Customer -->|4. Seat / Tier reservation request| System
+    Customer -->|5. Payment submission / Cancel booking| System
+    System -->|6. Auth token, booking receipt, order history| Customer
+
+    Organizer -->|7. Event & schedule creation| System
+    Organizer -->|8. Custom event metadata| System
+    System -->|9. Schedule status & sales metrics| Organizer
+
+    VenueOwner -->|10. Register venue & section layouts| System
+    System -->|11. Venue confirmation & inventory metrics| VenueOwner
+
+    Admin -->|12. Platform management & user activation| System
+    System -->|13. Health status & audit metrics| Admin
+
+    System <-->|ACID Transactions, Inventory, Identity, Bookings| PG
+    System <-->|Event Metadata & Activity Audit Logs| Mongo
 ```
 
 ---
 
-## 7. Sample Core SQL Queries (Relational Evidence)
+## 5.2 DFD Level 1 (System Subsystems Breakdown)
 
-These queries demonstrate practical SQL techniques implemented in the platform:
+Decomposes the platform into core functional subsystems and their interactions with PostgreSQL tables and MongoDB collections.
 
-### Query 1: Active Event Search with Multi-Table Joins & Pattern Matching
+```mermaid
+flowchart TD
+    subgraph External Actors
+        User[Customer / Organizer / Owner]
+    end
+
+    subgraph Platform Subsystems
+        P1[1.0 User Authentication & Access Control]
+        P2[2.0 Venue & Layout Configuration]
+        P3[3.0 Event & Schedule Publishing]
+        P4[4.0 Catalog Discovery & Availability Engine]
+        P5[5.0 Atomic Reservation & Checkout Engine]
+        P6[6.0 Payment Processing Subsystem]
+        P7[7.0 Expiry & Cancellation Engine]
+    end
+
+    subgraph PostgreSQL Relational Store
+        T_Users[(users)]
+        T_Venues[(venues, venue_sections, seats)]
+        T_Events[(events, event_categories, event_schedules)]
+        T_Inventory[(event_seats, event_ticket_types)]
+        T_Bookings[(bookings, booking_items)]
+        T_Payments[(payments)]
+    end
+
+    subgraph MongoDB Atlas Store
+        M_Meta[(event_metadata)]
+        M_Audit[(activity_logs)]
+    end
+
+    User -->|Credentials| P1
+    P1 <-->|Verify / Create account| T_Users
+
+    User -->|Venue dimensions & section seats| P2
+    P2 -->|Persist layouts| T_Venues
+
+    User -->|Event details & showtimes| P3
+    P3 -->|Store events & schedules| T_Events
+    P3 -->|Generate show inventory| T_Inventory
+    P3 -->|Store dynamic metadata| M_Meta
+
+    User -->|Search filters / View seats| P4
+    P4 <-->|Read live inventory & catalog| T_Events
+    P4 <-->|Read live seats| T_Inventory
+    P4 <-->|Read metadata| M_Meta
+
+    User -->|Reserve seat IDs / GA tiers| P5
+    P5 <-->|Atomic lock & status update| T_Inventory
+    P5 -->|Create booking & items| T_Bookings
+    P5 -->|Emit audit event| M_Audit
+
+    User -->|Submit payment| P6
+    P6 <-->|Verify booking status| T_Bookings
+    P6 -->|Record payment attempt| T_Payments
+    P6 -->|Confirm booking & sold inventory| T_Inventory
+    P6 -->|Emit audit event| M_Audit
+
+    P7 <-->|Scan pending bookings past hold cutoff| T_Bookings
+    P7 -->|Release seat status to AVAILABLE| T_Inventory
+    P7 -->|Log expiry / cancellation| M_Audit
+```
+
+---
+
+## 5.3 DFD Level 2 (Reservation & Checkout Engine Deep Dive)
+
+A microscopic view of **Process 5.0 (Atomic Reservation)** showing exact transaction isolation, rollback points, and dual-database communication.
+
+```mermaid
+flowchart TD
+    Customer([Customer Client]) -->|1. POST /api/bookings {schedule_id, seat_ids}| V1[5.1 Pydantic Request Validation]
+    
+    V1 -->|Validation Failed| Err1[Return HTTP 422 Unprocessable]
+    V1 -->|Validation OK| DB1[5.2 Start PostgreSQL DB Session]
+
+    DB1 -->|2. Run cleanup| EXP[5.3 Expire stale pending holds]
+    EXP --> PG_Exp[(Update expired bookings to FAILED)]
+
+    DB1 -->|3. Query schedule & event active status| CHK[5.4 Verify Event is Active]
+    CHK -->|Event Inactive| Err2[Rollback & Return HTTP 404]
+
+    CHK -->|Event Active| LCK[5.5 Execute Atomic Conditional UPDATE]
+    
+    LCK -->|SQL: UPDATE event_seats SET status='HELD' WHERE id IN (...) AND status='AVAILABLE' RETURNING id| PG_Seats[(event_seats Table)]
+
+    PG_Seats -->|Check returned claimed_ids count| EVAL{All seats claimed?}
+    
+    EVAL -->|Count Mismatch - Already Booked| RB1[5.6 Execute db.rollback]
+    RB1 --> Err3[Return HTTP 409 Conflict: Seats Already Taken]
+
+    EVAL -->|Count Matches| HDR[5.7 Generate Booking Header & Reference]
+    HDR -->|INSERT INTO bookings| PG_B[(bookings Table)]
+
+    HDR --> ITM[5.8 Insert Itemized Lines]
+    ITM -->|INSERT INTO booking_items| PG_BI[(booking_items Table)]
+
+    ITM --> CMT[5.9 Execute db.commit]
+    CMT -->|ACID Transaction Complete| RES[5.10 Build Booking Response Payload]
+
+    RES --> LOG[5.11 Asynchronous Audit Logging]
+    LOG -->|insert_one: action='booking_created'| M_Log[(MongoDB activity_logs)]
+
+    RES --> Customer
+```
+
+---
+
+# 6. SQL Evidence Queries & Operational Scripts
+
+These queries represent the core operational workloads run against the PostgreSQL database:
+
+### Query 1: Active Event Search with Filtering and Pagination
 ```sql
 SELECT e.id, e.title, c.name AS category, v.name AS venue, v.city
 FROM events AS e
@@ -567,7 +673,7 @@ ORDER BY e.created_at DESC
 LIMIT :limit OFFSET :skip;
 ```
 
-### Query 2: Real-Time Seat Map & Pricing for an Event Showtime
+### Query 2: Real-Time Seat Availability Map for a Showtime
 ```sql
 SELECT es.id AS event_seat_id, sec.name AS section, s.seat_number,
        es.status, es.price
@@ -578,7 +684,19 @@ WHERE es.schedule_id = :schedule_id
 ORDER BY sec.name, s.seat_number;
 ```
 
-### Query 3: Financial Aggregation & Sales Metrics Grouped by Event
+### Query 3: Customer Booking History with Itemized Breakdown
+```sql
+SELECT b.booking_ref, b.status, b.total_amount, b.created_at,
+       bi.schedule_id, s.seat_number, bi.price_paid
+FROM bookings AS b
+JOIN booking_items AS bi ON bi.booking_id = b.id
+LEFT JOIN event_seats AS es ON es.id = bi.event_seat_id
+LEFT JOIN seats AS s ON s.id = es.seat_id
+WHERE b.user_id = :user_id
+ORDER BY b.created_at DESC, bi.id;
+```
+
+### Query 4: Financial Revenue & Sales Reporting Grouped by Event
 ```sql
 SELECT e.id, e.title, COUNT(DISTINCT b.id) AS confirmed_bookings,
        SUM(bi.price_paid) AS total_revenue
@@ -590,33 +708,3 @@ JOIN payments AS p ON p.booking_id = b.id AND p.status = 'SUCCESS'
 GROUP BY e.id, e.title
 ORDER BY total_revenue DESC;
 ```
-
----
-
-## 8. DBMS Viva & Defense Questions Guide
-
-This section prepares project presenters for technical questions typically asked during academic evaluations:
-
-### Q1: Why did you split seats into two tables (`seats` and `event_seats`)?
-**Answer:**
-This is an application of **Third Normal Form (3NF)**. A physical seat (`seats`) is immutable: Seat B12 in Section 'Balcony' exists physically in the venue regardless of whether an event is scheduled. However, `event_seats` represents the availability and price of that seat for a **specific event schedule**. If we stored status on `seats`, Seat B12 could never be booked for Friday at 6 PM while remaining available for Saturday at 2 PM. Splitting them enables multi-showtime scheduling for the same physical infrastructure.
-
-### Q2: Why not store everything in MongoDB?
-**Answer:**
-MongoDB is an eventual-consistency document store optimized for unstructured data. Ticketing requires strict transactional ACID guarantees and high-contention concurrency control. Handling composite unique keys, foreign-key cascade deletions, and atomic cross-table inventory checkouts in MongoDB requires custom application logic that is prone to race conditions and data anomalies. PostgreSQL guarantees ACID properties at the database engine level.
-
-### Q3: How do you prevent overbooking when two users click "Book" at the same millisecond?
-**Answer:**
-We use PostgreSQL's row-level locking via an atomic `UPDATE ... WHERE status = 'AVAILABLE' RETURNING id` statement. The database engine serializes write access to that specific row lock. The first request changes the status to `'HELD'` and receives the returned row ID; the second request fails the `WHERE status = 'AVAILABLE'` filter, returns 0 affected rows, and triggers an immediate transaction rollback with an `HTTP 409 Conflict` response.
-
-### Q4: How is MongoDB linked to PostgreSQL without foreign keys?
-**Answer:**
-MongoDB documents store the relational primary key (`event_id`, `user_id`, or `booking_id`) as an indexed integer attribute. This creates an application-managed cross-database reference. Authoritative business rules and transactional integrity remain strictly inside PostgreSQL; MongoDB stores secondary metadata and append-only activity telemetry.
-
-### Q5: What normal form does your database achieve?
-**Answer:**
-The schema achieves **Boyce-Codd Normal Form (BCNF)**:
-1. **1NF:** All column values are atomic; no repeating groups or comma-separated lists.
-2. **2NF:** Every non-prime attribute is fully functionally dependent on the entire primary key; no partial dependencies.
-3. **3NF:** No transitive dependencies ($X \rightarrow Y$ and $Y \rightarrow Z$). Non-key attributes describe only their direct primary key.
-4. **BCNF:** For every non-trivial functional dependency $X \rightarrow Y$, $X$ is a superkey (either surrogate primary keys or candidate unique keys).
