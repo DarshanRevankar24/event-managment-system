@@ -11,7 +11,17 @@ A full-stack event discovery and booking platform inspired by services such as B
 - [Features](#features)
 - [Technology Stack](#technology-stack)
 - [System Architecture](#system-architecture)
+- [Data-Flow Diagrams (DFD)](#data-flow-diagrams-dfd)
+  - [DFD Level 0 — Context Diagram](#dfd-level-0--context-diagram)
+  - [DFD Level 1 — Subsystems Breakdown](#dfd-level-1--subsystems-breakdown)
+  - [DFD Level 1 — Booking Lifecycle Flow](#dfd-level-1--booking-lifecycle-flow)
+  - [DFD Level 2 — Atomic Reservation Engine Deep Dive](#dfd-level-2--atomic-reservation-engine-deep-dive)
 - [Database Design](#database-design)
+  - [Entity-Relationship (ER) Diagram](#entity-relationship-er-diagram)
+  - [Main PostgreSQL Entities](#main-postgresql-entities)
+  - [Important Schema Decisions](#important-schema-decisions)
+  - [MongoDB Collections](#mongodb-collections)
+- [Project Visuals & Screenshots](#project-visuals--screenshots)
 - [Project Structure](#project-structure)
 - [Prerequisites](#prerequisites)
 - [Getting Started](#getting-started)
@@ -113,7 +123,272 @@ The customer UI uses a **demo payment bypass**: bookings are confirmed immediate
 
 **PostgreSQL is the source of truth for booking and seat status.** MongoDB must not independently decide whether a seat is available, held, or booked. This avoids conflicting booking states across databases.
 
+## Data-Flow Diagrams (DFD)
+
+### DFD Level 0 — Context Diagram
+
+The Context Diagram defines the high-level system boundary, human/system actors, and the core transactional and document data stores.
+
+```mermaid
+flowchart TD
+    Guest[Guest User]
+    Customer[Authenticated Customer]
+    Organizer[Event Organizer]
+    VenueOwner[Venue Owner]
+    Admin[Platform Admin]
+
+    System((Multi-Event Booking Platform))
+
+    PG[(PostgreSQL Database)]
+    Mongo[(MongoDB Atlas)]
+
+    Guest -->|1. Browse events & view schedules| System
+    System -->|2. Event catalog & seat availability| Guest
+
+    Customer -->|3. Register / Login credentials| System
+    Customer -->|4. Seat / Tier reservation request| System
+    Customer -->|5. Payment submission / Cancel booking| System
+    System -->|6. Auth token, booking receipt, order history| Customer
+
+    Organizer -->|7. Event & schedule creation| System
+    Organizer -->|8. Custom event metadata| System
+    System -->|9. Schedule status & sales metrics| Organizer
+
+    VenueOwner -->|10. Register venue & section layouts| System
+    System -->|11. Venue confirmation & inventory metrics| VenueOwner
+
+    Admin -->|12. Platform management & user activation| System
+    System -->|13. Health status & audit metrics| Admin
+
+    System <-->|ACID Transactions, Inventory, Identity, Bookings| PG
+    System <-->|Event Metadata & Activity Audit Logs| Mongo
+```
+
+### DFD Level 1 — Subsystems Breakdown
+
+Decomposes the platform into core functional subsystems and their interactions with PostgreSQL tables and MongoDB collections.
+
+```mermaid
+flowchart TD
+    subgraph External Actors
+        User[Customer / Organizer / Owner]
+    end
+
+    subgraph Platform Subsystems
+        P1[1.0 User Authentication & Access Control]
+        P2[2.0 Venue & Layout Configuration]
+        P3[3.0 Event & Schedule Publishing]
+        P4[4.0 Catalog Discovery & Availability Engine]
+        P5[5.0 Atomic Reservation & Checkout Engine]
+        P6[6.0 Payment Processing Subsystem]
+        P7[7.0 Expiry & Cancellation Engine]
+    end
+
+    subgraph PostgreSQL Relational Store
+        T_Users[(users)]
+        T_Venues[(venues, venue_sections, seats)]
+        T_Events[(events, event_categories, event_schedules)]
+        T_Inventory[(event_seats, event_ticket_types)]
+        T_Bookings[(bookings, booking_items)]
+        T_Payments[(payments)]
+    end
+
+    subgraph MongoDB Atlas Store
+        M_Meta[(event_metadata)]
+        M_Audit[(activity_logs)]
+    end
+
+    User -->|Credentials| P1
+    P1 <-->|Verify / Create account| T_Users
+
+    User -->|Venue dimensions & section seats| P2
+    P2 -->|Persist layouts| T_Venues
+
+    User -->|Event details & showtimes| P3
+    P3 -->|Store events & schedules| T_Events
+    P3 -->|Generate show inventory| T_Inventory
+    P3 -->|Store dynamic metadata| M_Meta
+
+    User -->|Search filters / View seats| P4
+    P4 <-->|Read live inventory & catalog| T_Events
+    P4 <-->|Read live seats| T_Inventory
+    P4 <-->|Read metadata| M_Meta
+
+    User -->|Reserve seat IDs / GA tiers| P5
+    P5 <-->|Atomic lock & status update| T_Inventory
+    P5 -->|Create booking & items| T_Bookings
+    P5 -->|Emit audit event| M_Audit
+
+    User -->|Submit payment| P6
+    P6 <-->|Verify booking status| T_Bookings
+    P6 -->|Record payment attempt| T_Payments
+    P6 -->|Confirm booking & sold inventory| T_Inventory
+    P6 -->|Emit audit event| M_Audit
+
+    P7 <-->|Scan pending bookings past hold cutoff| T_Bookings
+    P7 -->|Release seat status to AVAILABLE| T_Inventory
+    P7 -->|Log expiry / cancellation| M_Audit
+```
+
+### DFD Level 1 — Booking Lifecycle Flow
+
+The procedural view of a customer booking from authentication to seat selection, checkout, payment simulation, and cancellation.
+
+```mermaid
+flowchart TD
+    Customer[Customer] --> P1[1. Authenticate]
+    P1 <-->|user and password hash| PG[(PostgreSQL)]
+    Customer --> P2[2. Select schedule and inventory]
+    P2 <-->|events and inventory| PG
+    P2 --> P3[3. Confirm demo booking or create pending API hold]
+    P3 -->|atomic inventory and booking updates; bypass payment record| PG
+    P3 -->|booking audit event| Mongo[(MongoDB)]
+    P3 -->|confirmation| Customer
+    P3 --> P4[4. Optional simulated payment for pending API booking]
+    P4 -->|payment attempt and final booking status| PG
+    P4 -->|non-sensitive audit event| Mongo
+    P4 -->|confirmation or failure| Customer
+    Customer --> P5[5. Cancel booking before schedule starts]
+    P5 -->|cancel status and inventory release| PG
+    P5 -->|cancellation audit event| Mongo
+    P5 -->|cancellation result| Customer
+    Organizer[Organizer] --> P6[6. Manage event and metadata]
+    P6 <-->|events and schedules| PG
+    P6 <-->|event metadata document| Mongo
+```
+
+### DFD Level 2 — Atomic Reservation Engine Deep Dive
+
+Detailed transaction isolation and error-handling steps inside the reservation engine (`Process 5.0`).
+
+```mermaid
+flowchart TD
+    Customer([Customer Client]) -->|1. POST /api/bookings {schedule_id, seat_ids}| V1[5.1 Pydantic Request Validation]
+    
+    V1 -->|Validation Failed| Err1[Return HTTP 422 Unprocessable]
+    V1 -->|Validation OK| DB1[5.2 Start PostgreSQL DB Session]
+
+    DB1 -->|2. Run cleanup| EXP[5.3 Expire stale pending holds]
+    EXP --> PG_Exp[(Update expired bookings to FAILED)]
+
+    DB1 -->|3. Query schedule & event active status| CHK[5.4 Verify Event is Active]
+    CHK -->|Event Inactive| Err2[Rollback & Return HTTP 404]
+
+    CHK -->|Event Active| LCK[5.5 Execute Atomic Conditional UPDATE]
+    
+    LCK -->|SQL: UPDATE event_seats SET status='HELD' WHERE id IN (...) AND status='AVAILABLE' RETURNING id| PG_Seats[(event_seats Table)]
+
+    PG_Seats -->|Check returned claimed_ids count| EVAL{All seats claimed?}
+    
+    EVAL -->|Count Mismatch - Already Booked| RB1[5.6 Execute db.rollback]
+    RB1 --> Err3[Return HTTP 409 Conflict: Seats Already Taken]
+
+    EVAL -->|Count Matches| HDR[5.7 Generate Booking Header & Reference]
+    HDR -->|INSERT INTO bookings| PG_B[(bookings Table)]
+
+    HDR --> ITM[5.8 Insert Itemized Lines]
+    ITM -->|INSERT INTO booking_items| PG_BI[(booking_items Table)]
+
+    ITM --> CMT[5.9 Execute db.commit]
+    CMT -->|ACID Transaction Complete| RES[5.10 Build Booking Response Payload]
+
+    RES --> LOG[5.11 Asynchronous Audit Logging]
+    LOG -->|insert_one: action='booking_created'| M_Log[(MongoDB activity_logs)]
+
+    RES --> Customer
+```
+
 ## Database Design
+
+### Entity-Relationship (ER) Diagram
+
+The relational schema strictly models identity, physical venue structure, event scheduling, dynamic inventory, bookings, and payments in PostgreSQL.
+
+```mermaid
+erDiagram
+    USERS ||--o{ EVENTS : organizes
+    USERS ||--o{ BOOKINGS : places
+    EVENT_CATEGORIES ||--o{ EVENTS : categorizes
+    VENUES ||--o{ EVENTS : hosts
+    VENUES ||--o{ VENUE_SECTIONS : contains
+    VENUE_SECTIONS ||--o{ SEATS : defines
+    EVENTS ||--o{ EVENT_SCHEDULES : schedules
+    EVENT_SCHEDULES ||--o{ EVENT_SEATS : offers
+    SEATS ||--o{ EVENT_SEATS : assigned_to
+    BOOKINGS ||--|{ BOOKING_ITEMS : contains
+    EVENT_SEATS ||--o{ BOOKING_ITEMS : reserved_as
+    EVENT_SCHEDULES ||--o{ BOOKING_ITEMS : for_schedule
+    BOOKINGS ||--o{ PAYMENTS : attempts
+
+    USERS {
+        int id PK
+        string email UK
+        string hashed_password
+        enum role
+        boolean is_active
+    }
+    EVENT_CATEGORIES {
+        int id PK
+        string name UK
+    }
+    VENUES {
+        int id PK
+        string name
+        string city
+    }
+    VENUE_SECTIONS {
+        int id PK
+        int venue_id FK
+        string name
+        int total_seats
+    }
+    SEATS {
+        int id PK
+        int section_id FK
+        string seat_number
+    }
+    EVENTS {
+        int id PK
+        int category_id FK
+        int venue_id FK
+        int organizer_id FK
+        string title
+    }
+    EVENT_SCHEDULES {
+        int id PK
+        int event_id FK
+        datetime start_time
+        decimal base_price
+    }
+    EVENT_SEATS {
+        int id PK
+        int schedule_id FK
+        int seat_id FK
+        enum status
+        decimal price
+    }
+    BOOKINGS {
+        int id PK
+        int user_id FK
+        string booking_ref UK
+        enum status
+        decimal total_amount
+    }
+    BOOKING_ITEMS {
+        int id PK
+        int booking_id FK
+        int event_seat_id FK
+        int schedule_id FK
+        decimal price_paid
+    }
+    PAYMENTS {
+        int id PK
+        int booking_id FK
+        enum status
+        decimal amount
+        string method
+    }
+```
 
 ### Main PostgreSQL entities
 
@@ -153,6 +428,13 @@ Possible later tables include `cancellations`, `refunds`, `waitlist_entries`, `r
 - `activity_logs`: application activity records useful for debugging and auditing.
 
 Avoid duplicating critical transactional booking state in MongoDB.
+
+## Project Visuals & Screenshots
+
+### Seat-Selection & Booking UI
+The interactive seat layout grid allows customers to view real-time available, held, and booked seats, select desired spots, and proceed with instant reservation:
+
+![Seat Selection UI](docs/seat-selection.png)
 
 ## Project Structure
 
