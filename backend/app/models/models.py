@@ -241,6 +241,7 @@ class Booking(Base):
     total_amount: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
     booking_ref: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship("User", back_populates="bookings")
     items: Mapped[list["BookingItem"]] = relationship("BookingItem", back_populates="booking")

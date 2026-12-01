@@ -40,6 +40,21 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "replace_with_a_long_random_secret"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
+    # Production hardening
+    CORS_ORIGINS: str = "*"
+    DB_POOL_SIZE: int = Field(default=10, gt=0)
+    DB_MAX_OVERFLOW: int = Field(default=20, ge=0)
+    DB_POOL_RECYCLE: int = Field(default=1800, gt=0)
+    HOLD_CLEANUP_INTERVAL_SECONDS: int = Field(default=60, ge=0)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_REQUESTS: int = Field(default=60, gt=0)
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, gt=0)
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        origins = [item.strip() for item in self.CORS_ORIGINS.split(",") if item.strip()]
+        return origins or ["*"]
+
     @property
     def postgres_url(self) -> URL:
         """SQLAlchemy-compatible PostgreSQL connection string."""

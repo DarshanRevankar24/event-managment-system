@@ -110,7 +110,8 @@ CREATE TABLE IF NOT EXISTS bookings (
     status       booking_status NOT NULL DEFAULT 'PENDING',
     total_amount NUMERIC(10,2) NOT NULL CHECK (total_amount >= 0),
     booking_ref  VARCHAR(20)   NOT NULL UNIQUE,
-    created_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    created_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    checked_in_at TIMESTAMPTZ
 );
 
 -- Booking line items
