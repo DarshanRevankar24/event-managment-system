@@ -227,14 +227,20 @@ async function loadEvents() {
     grid.innerHTML = events.map(ev => `
       <article class="event-card" data-event-id="${ev.id}">
         <div class="event-art" style="background:${eventGradient(ev.id)}">
+          <span class="event-art-badge">Featured · ${esc(ev.created_at ? new Date(ev.created_at).getFullYear() : "Live")}</span>
           <span class="event-art-letter">${esc(ev.title[0].toUpperCase())}</span>
         </div>
         <div class="event-card-body">
-          <p class="event-meta">EVENT · ${esc(ev.created_at ? new Date(ev.created_at).getFullYear() : "")}</p>
+          <p class="event-meta-line">Live Experience</p>
           <h3>${esc(ev.title)}</h3>
           <p class="event-desc">${esc(ev.description || "A new experience is waiting for you.")}</p>
-          <button class="btn btn-outline btn-sm view-event-btn"
-            data-event-id="${ev.id}" type="button">View sessions →</button>
+          <div class="event-card-footer">
+            <button class="btn btn-outline btn-sm view-event-btn"
+              data-event-id="${ev.id}" type="button">
+              <span>View sessions</span>
+              <span>→</span>
+            </button>
+          </div>
         </div>
       </article>
     `).join("");
