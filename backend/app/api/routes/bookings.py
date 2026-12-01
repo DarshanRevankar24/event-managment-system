@@ -14,9 +14,9 @@ from app.db.mongodb import log_activity
 from app.core.config import settings
 from app.models import (
     Booking, BookingItem, BookingStatus,
-    Event, EventSchedule, EventSeat, EventTicketType, Seat, SeatStatus, Payment, PaymentStatus, User,
+    Event, EventSchedule, EventSeat, EventTicketType, Seat, SeatStatus, Payment, PaymentStatus, User, Venue,
 )
-from app.api.routes.auth import get_current_user, require_customer
+from app.api.routes.auth import get_current_user, require_customer, require_organizer
 
 router = APIRouter()
 
@@ -126,6 +126,7 @@ class BookingOut(BaseModel):
     status: BookingStatus
     total_amount: float
     created_at: datetime
+    checked_in_at: Optional[datetime] = None
     items: list[BookingItemOut]
 
     model_config = {"from_attributes": True}
@@ -665,4 +666,49 @@ def simulate_payment(
         current_user.id,
         booking.id,
     )
+    return booking
+
+
+@router.post("/organizer/bookings/{booking_ref}/check-in", response_model=BookingOut)
+def check_in_booking(
+    booking_ref: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_organizer),
+):
+    """Verify and check in a confirmed booking by its reference code at the venue gate."""
+    booking = db.execute(
+        select(Booking)
+        .options(joinedload(Booking.items).joinedload(BookingItem.schedule).joinedload(EventSchedule.event).joinedload(Event.venue))
+        .where(Booking.booking_ref == booking_ref.strip().upper())
+        .with_for_update()
+    ).unique().scalar_one_or_none()
+    if booking is None:
+        raise HTTPException(status_code=404, detail="Booking not found")
+
+    if current_user.role.value != "admin":
+        owns_event = any(
+            item.schedule is not None
+            and item.schedule.event is not None
+            and (
+                item.schedule.event.organizer_id == current_user.id
+                or (
+                    item.schedule.event.venue is not None
+                    and item.schedule.event.venue.owner_user_id == current_user.id
+                )
+            )
+            for item in booking.items
+        )
+        if not owns_event:
+            raise HTTPException(status_code=403, detail="You do not have permission to check in this booking")
+
+    if booking.status != BookingStatus.confirmed:
+        raise HTTPException(status_code=400, detail=f"Only CONFIRMED bookings can be checked in (status: {booking.status.value})")
+
+    if booking.checked_in_at is not None:
+        raise HTTPException(status_code=409, detail="Booking has already been checked in")
+
+    booking.checked_in_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(booking)
+    log_activity("booking_checked_in", current_user.id, booking.id)
     return booking
