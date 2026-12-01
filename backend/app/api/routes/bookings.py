@@ -400,6 +400,20 @@ def create_booking(
         db.rollback()
         raise HTTPException(status_code=400, detail="All inventory must belong to one schedule")
 
+    schedule_id = next(iter(schedule_ids))
+    schedule = db.get(EventSchedule, schedule_id)
+    if schedule is None:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    start_utc = (
+        schedule.start_time.replace(tzinfo=timezone.utc)
+        if schedule.start_time.tzinfo is None
+        else schedule.start_time.astimezone(timezone.utc)
+    )
+    if start_utc <= datetime.now(timezone.utc):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Event closed: this session has already started or ended")
+
     total = sum((seat.price for seat in seats), start=Decimal("0.00"))
     total += sum(
         (

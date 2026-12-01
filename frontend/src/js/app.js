@@ -207,9 +207,98 @@ function eventGradient(id) {
   return `linear-gradient(135deg,${a},${b})`;
 }
 
+function isEventClosedRealtime(ev) {
+  if (ev.next_start_time) {
+    return new Date(ev.next_start_time).getTime() <= Date.now();
+  }
+  return Boolean(ev.is_closed);
+}
+
+function formatEventDateTime(iso) {
+  if (!iso) return "Schedule TBA";
+  const d = new Date(iso);
+  return `${d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} · ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function buildEventCard(ev, closed) {
+  const badgeClass = closed ? "event-art-badge-closed" : "event-art-badge-open";
+  const badgeLabel = closed ? "Event Closed" : "Available";
+  const dateLine = formatEventDateTime(ev.next_start_time);
+  return `
+      <article class="event-card ${closed ? "event-card-closed" : ""}" data-event-id="${ev.id}">
+        <div class="event-art" style="background:${eventGradient(ev.id)}">
+          <span class="event-art-badge ${badgeClass}">${badgeLabel}</span>
+          <span class="event-art-letter">${esc(ev.title[0].toUpperCase())}</span>
+        </div>
+        <div class="event-card-body">
+          <p class="event-meta-line">${esc(dateLine)}</p>
+          <h3>${esc(ev.title)}</h3>
+          <p class="event-desc">${esc(ev.description || "A new experience is waiting for you.")}</p>
+          <div class="event-card-footer">
+            <button class="btn btn-outline btn-sm view-event-btn"
+              data-event-id="${ev.id}" type="button">
+              <span>${closed ? "View details" : "View sessions"}</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+      </article>
+    `;
+}
+
+function renderEventsList() {
+  const grid = $("eventsGrid");
+  const closedGrid = $("closedEventsGrid");
+  const closedWrapper = $("closedEventsWrapper");
+  const availBadge = $("availableCountBadge");
+  const closedBadge = $("closedCountBadge");
+  const events = state.events || [];
+
+  const available = [];
+  const closed = [];
+  for (const ev of events) {
+    if (isEventClosedRealtime(ev)) {
+      closed.push(ev);
+    } else {
+      available.push(ev);
+    }
+  }
+
+  if (availBadge) availBadge.textContent = String(available.length);
+  if (closedBadge) closedBadge.textContent = String(closed.length);
+
+  if (!events.length) {
+    grid.innerHTML = `<p class="text-muted">No events found. Try a different search.</p>`;
+    if (closedWrapper) closedWrapper.hidden = true;
+    return;
+  }
+
+  grid.innerHTML = available.length
+    ? available.map(ev => buildEventCard(ev, false)).join("")
+    : `<p class="text-muted">No upcoming available events right now.</p>`;
+
+  if (closedWrapper && closedGrid) {
+    closedWrapper.hidden = closed.length === 0;
+    closedGrid.innerHTML = closed.map(ev => buildEventCard(ev, true)).join("");
+  }
+}
+
+function updateLiveClock() {
+  const el = $("liveClockText");
+  if (!el) return;
+  const now = new Date();
+  el.textContent = now.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 async function loadEvents() {
   const grid = $("eventsGrid");
   grid.innerHTML = skeletonCards();
+  updateLiveClock();
 
   const params = new URLSearchParams({ limit: "50" });
   const q_search = $("searchInput").value.trim();
@@ -219,31 +308,8 @@ async function loadEvents() {
   if (state.selectedCategory) params.set("category_id", state.selectedCategory);
 
   try {
-    const events = await api(`/api/events?${params}`);
-    if (!events.length) {
-      grid.innerHTML = `<p class="text-muted">No events found. Try a different search.</p>`;
-      return;
-    }
-    grid.innerHTML = events.map(ev => `
-      <article class="event-card" data-event-id="${ev.id}">
-        <div class="event-art" style="background:${eventGradient(ev.id)}">
-          <span class="event-art-badge">Featured · ${esc(ev.created_at ? new Date(ev.created_at).getFullYear() : "Live")}</span>
-          <span class="event-art-letter">${esc(ev.title[0].toUpperCase())}</span>
-        </div>
-        <div class="event-card-body">
-          <p class="event-meta-line">Live Experience</p>
-          <h3>${esc(ev.title)}</h3>
-          <p class="event-desc">${esc(ev.description || "A new experience is waiting for you.")}</p>
-          <div class="event-card-footer">
-            <button class="btn btn-outline btn-sm view-event-btn"
-              data-event-id="${ev.id}" type="button">
-              <span>View sessions</span>
-              <span>→</span>
-            </button>
-          </div>
-        </div>
-      </article>
-    `).join("");
+    state.events = await api(`/api/events?${params}`);
+    renderEventsList();
   } catch (e) {
     grid.innerHTML = `<p class="text-muted">Could not load events. Check that the API is running.</p>`;
     toast(e.message, "error");
@@ -255,7 +321,20 @@ $("eventsGrid").addEventListener("click", e => {
   const btn = e.target.closest("[data-event-id]");
   if (btn) openEventSheet(Number(btn.dataset.eventId));
 });
+if ($("closedEventsGrid")) {
+  $("closedEventsGrid").addEventListener("click", e => {
+    const btn = e.target.closest("[data-event-id]");
+    if (btn) openEventSheet(Number(btn.dataset.eventId));
+  });
+}
 $("refreshEvents").addEventListener("click", loadEvents);
+
+setInterval(() => {
+  updateLiveClock();
+  if (state.events && state.events.length) {
+    renderEventsList();
+  }
+}, 30000);
 
 /* ─── Search (debounced) ─────────────────────────────────── */
 function debounceSearch() {
@@ -320,14 +399,19 @@ async function openEventSheet(eventId) {
     if (!schedules.length) {
       $("sheetSchedules").innerHTML = `<p class="text-muted text-sm">No sessions available yet.</p>`;
     } else {
-      $("sheetSchedules").innerHTML = schedules.map(s => `
-        <button class="schedule-btn" data-schedule-id="${s.id}" data-start-time="${s.start_time}" type="button">
+      const nowMs = Date.now();
+      $("sheetSchedules").innerHTML = schedules.map(s => {
+        const closed = Boolean(s.is_closed) || new Date(s.start_time).getTime() <= nowMs;
+        return `
+        <button class="schedule-btn ${closed ? "schedule-btn-closed" : ""}" data-schedule-id="${s.id}" data-start-time="${s.start_time}" ${closed ? "disabled" : ""} type="button">
           <span class="schedule-date">${new Date(s.start_time).toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}</span>
           <span class="schedule-time">${new Date(s.start_time).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</span>
           <span class="schedule-price">${fmt(s.base_price)}</span>
           ${s.end_time ? `<span class="schedule-end">Ends ${new Date(s.end_time).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</span>` : ""}
+          <span class="schedule-status-tag ${closed ? "schedule-status-closed" : "schedule-status-open"}">${closed ? "Event Closed" : "Available"}</span>
         </button>
-      `).join("");
+      `;
+      }).join("");
     }
 
   } catch (e) { toast(e.message, "error"); }

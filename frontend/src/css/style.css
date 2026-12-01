@@ -801,6 +801,124 @@ h1 {
   border-radius: var(--radius-sm);
 }
 
+/* Real-time Available / Event Closed split */
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.live-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.events-group-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 16px;
+}
+
+.events-group-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.status-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.status-count-open {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.status-count-closed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.closed-events-wrapper {
+  margin-top: 40px;
+  padding-top: 28px;
+  border-top: 1px dashed var(--border);
+}
+
+.event-card-closed {
+  opacity: 0.78;
+}
+
+.event-card-closed .event-art {
+  filter: grayscale(0.65);
+}
+
+.event-art-badge-open {
+  background: rgba(16, 185, 129, 0.85);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.event-art-badge-closed {
+  background: rgba(220, 38, 38, 0.85);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.schedule-btn-closed {
+  opacity: 0.55;
+  cursor: not-allowed !important;
+  border-style: dashed !important;
+}
+
+.schedule-status-tag {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  margin-top: 2px;
+}
+
+.schedule-status-open {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.schedule-status-closed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
 /* ── 11. Bookings list ── */
 .bookings-list { display: flex; flex-direction: column; gap: 0; }
 

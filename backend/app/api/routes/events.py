@@ -41,8 +41,59 @@ class EventOut(BaseModel):
     category_id: int
     venue_id: int
     organizer_id: int
+    status: str = "AVAILABLE"
+    is_closed: bool = False
+    next_start_time: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def _serialize_schedule(schedule: EventSchedule, now: datetime | None = None) -> dict[str, Any]:
+    current = now or datetime.now(timezone.utc)
+    is_closed = _as_utc(schedule.start_time) <= current
+    return {
+        "id": schedule.id,
+        "event_id": schedule.event_id,
+        "start_time": schedule.start_time,
+        "end_time": schedule.end_time,
+        "base_price": float(schedule.base_price),
+        "is_closed": is_closed,
+        "status": "EVENT_CLOSED" if is_closed else "AVAILABLE",
+    }
+
+
+def _serialize_event(event: Event, now: datetime | None = None) -> dict[str, Any]:
+    current = now or datetime.now(timezone.utc)
+    schedules = list(event.schedules or [])
+    upcoming = sorted(
+        [s for s in schedules if _as_utc(s.start_time) > current],
+        key=lambda s: _as_utc(s.start_time),
+    )
+    past = sorted(
+        [s for s in schedules if _as_utc(s.start_time) <= current],
+        key=lambda s: _as_utc(s.start_time),
+        reverse=True,
+    )
+    is_closed = bool(schedules) and not upcoming
+    next_start = upcoming[0].start_time if upcoming else (past[0].start_time if past else None)
+    return {
+        "id": event.id,
+        "title": event.title,
+        "description": event.description,
+        "banner_color": event.banner_color,
+        "is_active": event.is_active,
+        "created_at": event.created_at,
+        "category_id": event.category_id,
+        "venue_id": event.venue_id,
+        "organizer_id": event.organizer_id,
+        "status": "EVENT_CLOSED" if is_closed else "AVAILABLE",
+        "is_closed": is_closed,
+        "next_start_time": next_start,
+    }
 
 
 class EventCreate(BaseModel):
@@ -120,6 +171,8 @@ class ScheduleOut(BaseModel):
     start_time: datetime
     end_time: Optional[datetime]
     base_price: float
+    is_closed: bool = False
+    status: str = "AVAILABLE"
 
     model_config = {"from_attributes": True}
 
@@ -332,7 +385,11 @@ def list_events(
     current_user: User = Depends(get_current_user),
 ):
     """List and filter events."""
-    q = db.query(Event).options(joinedload(Event.category), joinedload(Event.venue)).filter(
+    q = db.query(Event).options(
+        joinedload(Event.category),
+        joinedload(Event.venue),
+        joinedload(Event.schedules),
+    ).filter(
         Event.is_active.is_(True)
     )
 
@@ -344,7 +401,8 @@ def list_events(
         term = f"%{search}%"
         q = q.filter(Event.title.ilike(term) | Event.description.ilike(term))
 
-    return q.offset(skip).limit(limit).all()
+    now = datetime.now(timezone.utc)
+    return [_serialize_event(event, now) for event in q.offset(skip).limit(limit).all()]
 
 
 @router.get("/organizer/events/me", response_model=list[EventOut])
@@ -352,10 +410,15 @@ def list_my_events(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_organizer),
 ):
-    query = db.query(Event).options(joinedload(Event.category), joinedload(Event.venue))
+    query = db.query(Event).options(
+        joinedload(Event.category),
+        joinedload(Event.venue),
+        joinedload(Event.schedules),
+    )
     if current_user.role.value != "admin":
         query = query.filter(Event.organizer_id == current_user.id)
-    return query.order_by(Event.created_at.desc()).all()
+    now = datetime.now(timezone.utc)
+    return [_serialize_event(event, now) for event in query.order_by(Event.created_at.desc()).all()]
 
 
 @router.get("/events/{event_id}", response_model=EventOut)
@@ -365,13 +428,17 @@ def get_event(
     current_user: User = Depends(get_current_user),
 ):
     """Get a single event by ID."""
-    event = db.query(Event).options(joinedload(Event.category), joinedload(Event.venue)).filter(
+    event = db.query(Event).options(
+        joinedload(Event.category),
+        joinedload(Event.venue),
+        joinedload(Event.schedules),
+    ).filter(
         Event.id == event_id,
         Event.is_active.is_(True),
     ).first()
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
-    return event
+    return _serialize_event(event)
 
 
 @router.get("/events/{event_id}/schedules", response_model=list[ScheduleOut])
@@ -387,12 +454,14 @@ def list_schedules(
     ).first()
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
-    return (
+    now = datetime.now(timezone.utc)
+    schedules = (
         db.query(EventSchedule)
         .filter(EventSchedule.event_id == event_id)
         .order_by(EventSchedule.start_time)
         .all()
     )
+    return [_serialize_schedule(schedule, now) for schedule in schedules]
 
 
 @router.get("/events/{event_id}/metadata")

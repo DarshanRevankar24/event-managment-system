@@ -143,13 +143,32 @@
           <p class="eyebrow">The good stuff</p>
           <h2 id="eventsHeading">Explore events</h2>
         </div>
-        <button class="btn btn-ghost btn-sm" id="refreshEvents" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          Refresh
-        </button>
+        <div class="section-actions">
+          <span class="live-clock-pill" id="liveClockBadge" title="Live local time">
+            <span class="live-dot"></span>
+            <span id="liveClockText">Live</span>
+          </span>
+          <button class="btn btn-ghost btn-sm" id="refreshEvents" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <div class="events-group-header">
+        <h3 class="events-group-title">Available</h3>
+        <span class="status-count-pill status-count-open" id="availableCountBadge">0</span>
       </div>
       <div id="eventsGrid" class="events-grid">
         <!-- skeletons injected by JS -->
+      </div>
+
+      <div id="closedEventsWrapper" class="closed-events-wrapper" hidden>
+        <div class="events-group-header">
+          <h3 class="events-group-title">Event Closed</h3>
+          <span class="status-count-pill status-count-closed" id="closedCountBadge">0</span>
+        </div>
+        <div id="closedEventsGrid" class="events-grid"></div>
       </div>
     </section>
 
