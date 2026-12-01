@@ -16,6 +16,7 @@ from app.models import (
     EventCategory,
     EventSchedule,
     EventSeat,
+    EventTicketType,
     Payment,
     Seat,
     SeatStatus,
@@ -103,12 +104,19 @@ def postgres_api(monkeypatch):
         status=SeatStatus.available,
         price=Decimal("499.00"),
     )
-    database.add(event_seat)
+    ticket_type = EventTicketType(
+        schedule_id=schedule.id,
+        name=f"PG GA {unique[-4:]}",
+        price=Decimal("299.00"),
+        quantity=1,
+    )
+    database.add_all([event_seat, ticket_type])
     database.commit()
 
     api_state = {
         "client": client,
         "event_seat_id": event_seat.id,
+        "ticket_type_id": ticket_type.id,
         "schedule_id": schedule.id,
         "user_token": create_access_token({"sub": str(user.id)}),
     }
@@ -121,6 +129,7 @@ def postgres_api(monkeypatch):
     event_id = event.id
     schedule_id = schedule.id
     event_seat_id = event_seat.id
+    ticket_type_id = ticket_type.id
     database.close()
     yield api_state
 
@@ -132,6 +141,7 @@ def postgres_api(monkeypatch):
             database.query(Payment).filter(Payment.booking_id.in_(booking_ids)).delete(synchronize_session=False)
             database.query(BookingItem).filter(BookingItem.booking_id.in_(booking_ids)).delete(synchronize_session=False)
             database.query(Booking).filter(Booking.id.in_(booking_ids)).delete(synchronize_session=False)
+        database.query(EventTicketType).filter(EventTicketType.id == ticket_type_id).delete(synchronize_session=False)
         database.query(EventSeat).filter(EventSeat.id == event_seat_id).delete(synchronize_session=False)
         database.query(EventSchedule).filter(EventSchedule.id == schedule_id).delete(synchronize_session=False)
         database.query(Event).filter(Event.id == event_id).delete(synchronize_session=False)
@@ -155,6 +165,29 @@ def test_postgres_concurrent_booking_attempts_only_claim_one_seat(postgres_api):
         return client.post(
             "/api/bookings",
             json={"event_seat_ids": [postgres_api["event_seat_id"]]},
+            headers=headers,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda _index: attempt_booking(), range(2)))
+
+    assert sorted(response.status_code for response in responses) == [201, 409]
+    winner = next(response for response in responses if response.status_code == 201)
+    assert winner.json()["status"] == "PENDING"
+
+
+def test_postgres_concurrent_ticket_tier_capacity_enforced(postgres_api):
+    client = postgres_api["client"]
+    headers = {"Authorization": f"Bearer {postgres_api['user_token']}"}
+
+    def attempt_booking():
+        return client.post(
+            "/api/bookings",
+            json={
+                "ticket_type_quantities": [
+                    {"ticket_type_id": postgres_api["ticket_type_id"], "quantity": 1}
+                ]
+            },
             headers=headers,
         )
 

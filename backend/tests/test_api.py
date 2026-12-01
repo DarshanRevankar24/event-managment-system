@@ -884,3 +884,69 @@ def test_health_does_not_depend_on_mongodb(api, monkeypatch):
         "postgres": "connected",
         "mongodb": "unreachable (optional)",
     }
+
+
+def test_closed_schedule_rejects_booking_and_reports_event_closed(api):
+    database = api["session_factory"]()
+    schedule = database.get(EventSchedule, api["schedule_id"])
+    schedule.start_time = datetime.now(timezone.utc) - timedelta(minutes=5)
+    database.commit()
+    database.close()
+
+    user_headers = {"Authorization": f"Bearer {api['token']}"}
+    event_resp = api["client"].get(f"/api/events/{api['event_id']}", headers=user_headers)
+    assert event_resp.status_code == 200
+    assert event_resp.json()["is_closed"] is True
+    assert event_resp.json()["status"] == "EVENT_CLOSED"
+
+    book_resp = api["client"].post(
+        "/api/bookings",
+        json={"event_seat_ids": [api["event_seat_id"]], "bypass_payment": True},
+        headers=user_headers,
+    )
+    assert book_resp.status_code == 400
+    assert "closed" in book_resp.json()["detail"].lower()
+
+
+def test_organizer_check_in_confirms_once_and_rejects_duplicate(api):
+    user_headers = {"Authorization": f"Bearer {api['token']}"}
+    org_headers = {"Authorization": f"Bearer {api['organizer_token']}"}
+
+    booking_resp = api["client"].post(
+        "/api/bookings",
+        json={"event_seat_ids": [api["event_seat_id"]], "bypass_payment": True},
+        headers=user_headers,
+    )
+    assert booking_resp.status_code == 201
+    booking_ref = booking_resp.json()["booking_ref"]
+
+    # Customer cannot check in
+    forbidden = api["client"].post(
+        f"/api/organizer/bookings/{booking_ref}/check-in",
+        headers=user_headers,
+    )
+    assert forbidden.status_code == 403
+
+    # Organizer checks in once
+    first = api["client"].post(
+        f"/api/organizer/bookings/{booking_ref}/check-in",
+        headers=org_headers,
+    )
+    assert first.status_code == 200
+    assert first.json()["checked_in_at"] is not None
+
+    # Duplicate check-in is rejected with 409
+    second = api["client"].post(
+        f"/api/organizer/bookings/{booking_ref}/check-in",
+        headers=org_headers,
+    )
+    assert second.status_code == 409
+
+
+def test_security_and_request_id_headers_present(api):
+    response = api["client"].get("/health")
+    assert response.status_code == 200
+    assert response.headers.get("X-Content-Type-Options") == "nosniff"
+    assert response.headers.get("X-Frame-Options") == "DENY"
+    assert response.headers.get("X-Request-ID")
+    assert response.headers.get("X-Process-Time-Ms")
