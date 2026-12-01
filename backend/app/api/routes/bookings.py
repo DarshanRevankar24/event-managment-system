@@ -331,32 +331,36 @@ def create_booking(
     tickets = []
 
     if body.event_seat_ids:
+        sorted_seat_ids = sorted(body.event_seat_ids)
         seats = db.execute(
             select(EventSeat)
             .join(EventSchedule, EventSchedule.id == EventSeat.schedule_id)
             .join(Event, Event.id == EventSchedule.event_id)
-            .where(EventSeat.id.in_(body.event_seat_ids), Event.is_active.is_(True))
+            .where(EventSeat.id.in_(sorted_seat_ids), Event.is_active.is_(True))
+            .order_by(EventSeat.id)
+            .with_for_update(of=EventSeat)
         ).scalars().all()
-        if len(seats) != len(body.event_seat_ids):
+        if len(seats) != len(sorted_seat_ids):
+            db.rollback()
             raise HTTPException(status_code=404, detail="One or more seats not found")
         schedule_ids.update(seat.schedule_id for seat in seats)
         claimed_ids = db.execute(
             update(EventSeat)
             .where(
-                EventSeat.id.in_(body.event_seat_ids),
+                EventSeat.id.in_(sorted_seat_ids),
                 EventSeat.status == SeatStatus.available,
             )
             .values(status=SeatStatus.booked if body.bypass_payment else SeatStatus.held)
             .returning(EventSeat.id)
         ).scalars().all()
-        if len(claimed_ids) != len(body.event_seat_ids):
-            unavailable = sorted(set(body.event_seat_ids) - set(claimed_ids))
+        if len(claimed_ids) != len(sorted_seat_ids):
+            unavailable = sorted(set(sorted_seat_ids) - set(claimed_ids))
             db.rollback()
             raise HTTPException(status_code=409, detail=f"Seats already taken: {unavailable}")
 
     ticket_by_id = {}
     if body.ticket_type_quantities:
-        ticket_ids = [selection.ticket_type_id for selection in body.ticket_type_quantities]
+        ticket_ids = sorted(selection.ticket_type_id for selection in body.ticket_type_quantities)
         tickets = db.execute(
             select(EventTicketType)
             .join(EventSchedule, EventSchedule.id == EventTicketType.schedule_id)
@@ -365,6 +369,8 @@ def create_booking(
                 EventTicketType.id.in_(ticket_ids),
                 Event.is_active.is_(True),
             )
+            .order_by(EventTicketType.id)
+            .with_for_update(of=EventTicketType)
         ).scalars().all()
         if len(tickets) != len(ticket_ids):
             db.rollback()
