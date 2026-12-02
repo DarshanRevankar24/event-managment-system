@@ -24,9 +24,11 @@ from app.models import (
     EventSchedule,
     EventSeat,
     EventTicketType,
+    Seat,
     SeatStatus,
     User,
     Venue,
+    VenueSection,
 )
 
 router = APIRouter()
@@ -60,12 +62,26 @@ class MatchedEventSummary(BaseModel):
     available_inventory: int
 
 
+class BookingProposal(BaseModel):
+    event_id: int
+    event_title: str
+    schedule_id: int
+    schedule_start_time: datetime
+    event_seat_ids: list[int] = Field(default_factory=list)
+    seat_labels: list[str] = Field(default_factory=list)
+    ticket_type_id: Optional[int] = None
+    ticket_type_name: Optional[str] = None
+    quantity: int
+    estimated_total: float
+
+
 class ChatResponse(BaseModel):
     reply: str
     intent: str
     provider: str
     latency_ms: float
     matched_events: list[MatchedEventSummary] = Field(default_factory=list)
+    booking_proposal: Optional[BookingProposal] = None
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -80,8 +96,15 @@ def _extract_intent_and_filters(message: str) -> tuple[str, dict[str, Any]]:
     if price_match:
         filters["max_price"] = float(price_match.group(1))
 
+    qty_match = re.search(r"\b(\d{1,2})\s*(?:seat|seats|ticket|tickets|pass|passes)\b", text)
+    if qty_match:
+        filters["quantity"] = max(1, min(10, int(qty_match.group(1))))
+
     if any(w in text for w in ("my booking", "my ticket", "my order", "booking history", "cancel")):
         return "my_bookings", filters
+    if any(w in text for w in ("book", "reserve", "hold")):
+        filters.setdefault("quantity", 1)
+        return "book_tickets", filters
     if any(w in text for w in ("closed", "past", "ended", "expired")):
         return "closed_events", filters
     if any(w in text for w in ("seat", "left", "availability", "how many")):
@@ -196,7 +219,7 @@ def _gather_database_context(
         city_match = city and city.lower() in text_lower
         cat_match = cat_name.lower() in text_lower
         title_match = any(tok in ev.title.lower() for tok in text_lower.split() if len(tok) > 3)
-        if intent in ("search_events", "check_availability") and (city_match or cat_match or title_match or max_price is not None or "available" in text_lower):
+        if intent in ("search_events", "check_availability", "book_tickets") and (city_match or cat_match or title_match or max_price is not None or "available" in text_lower):
             summaries.append(summary)
         elif intent in ("closed_events", "general_assistant"):
             summaries.append(summary)
@@ -253,7 +276,82 @@ def _gather_database_context(
     return full_context, summaries[:5]
 
 
-def _fallback_reply(intent: str, summaries: list[MatchedEventSummary], context: str) -> str:
+def _build_booking_proposal(
+    db: Session,
+    summaries: list[MatchedEventSummary],
+    quantity: int,
+) -> Optional[BookingProposal]:
+    now = datetime.now(timezone.utc)
+    for ev_sum in summaries:
+        if ev_sum.status != "AVAILABLE":
+            continue
+        schedules = (
+            db.query(EventSchedule)
+            .filter(EventSchedule.event_id == ev_sum.id)
+            .order_by(EventSchedule.start_time)
+            .all()
+        )
+        upcoming = [s for s in schedules if _as_utc(s.start_time) > now]
+        for sch in upcoming:
+            seat_rows = (
+                db.query(EventSeat, Seat)
+                .join(Seat, Seat.id == EventSeat.seat_id)
+                .filter(EventSeat.schedule_id == sch.id, EventSeat.status == SeatStatus.available)
+                .order_by(EventSeat.price, Seat.seat_number)
+                .all()
+            )
+            if len(seat_rows) >= quantity:
+                chosen = seat_rows[:quantity]
+                return BookingProposal(
+                    event_id=ev_sum.id,
+                    event_title=ev_sum.title,
+                    schedule_id=sch.id,
+                    schedule_start_time=sch.start_time,
+                    event_seat_ids=[es.id for es, _ in chosen],
+                    seat_labels=[seat.seat_number for _, seat in chosen],
+                    quantity=quantity,
+                    estimated_total=round(sum(float(es.price) for es, _ in chosen), 2),
+                )
+            ga_rows = (
+                db.query(EventTicketType)
+                .filter(
+                    EventTicketType.schedule_id == sch.id,
+                    (EventTicketType.quantity - EventTicketType.reserved_count - EventTicketType.sold_count) >= quantity,
+                )
+                .order_by(EventTicketType.price)
+                .all()
+            )
+            if ga_rows:
+                tier = ga_rows[0]
+                return BookingProposal(
+                    event_id=ev_sum.id,
+                    event_title=ev_sum.title,
+                    schedule_id=sch.id,
+                    schedule_start_time=sch.start_time,
+                    ticket_type_id=tier.id,
+                    ticket_type_name=tier.name,
+                    quantity=quantity,
+                    estimated_total=round(float(tier.price) * quantity, 2),
+                )
+    return None
+
+
+def _fallback_reply(
+    intent: str,
+    summaries: list[MatchedEventSummary],
+    context: str,
+    proposal: Optional[BookingProposal] = None,
+) -> str:
+    if proposal is not None:
+        desc = (
+            f"seats {', '.join(proposal.seat_labels)}"
+            if proposal.seat_labels
+            else f"{proposal.quantity}x {proposal.ticket_type_name}"
+        )
+        return (
+            f"I prepared a draft booking for {proposal.event_title} ({desc}) "
+            f"for ₹{proposal.estimated_total:.2f}. Click 'Confirm & Book Now' below to finalize!"
+        )
     if intent == "my_bookings":
         section = context.split("User's Recent Bookings:\n")[-1]
         return f"Here are your recent bookings:\n{section}"
@@ -278,17 +376,30 @@ async def chat_assistant(
     start = time.perf_counter()
     intent, filters = _extract_intent_and_filters(body.message)
     db_context, matched_events = _gather_database_context(db, current_user, body.message, intent, filters)
+    proposal = (
+        _build_booking_proposal(db, matched_events, filters.get("quantity", 1))
+        if intent == "book_tickets"
+        else None
+    )
 
     provider = "local-nlp"
     reply: Optional[str] = None
 
     if settings.GROQ_API_KEY:
+        proposal_note = ""
+        if proposal is not None:
+            proposal_note = (
+                f"\n\nDraft Booking Prepared (NOT confirmed yet): {proposal.event_title}, "
+                f"Schedule ID {proposal.schedule_id}, "
+                f"{'Seats ' + ', '.join(proposal.seat_labels) if proposal.seat_labels else str(proposal.quantity) + 'x ' + str(proposal.ticket_type_name)}, "
+                f"Total ₹{proposal.estimated_total:.2f}. Tell the user to click 'Confirm & Book Now' below to finalize."
+            )
         system_prompt = (
             "You are Gather AI, a helpful event booking assistant connected to a live PostgreSQL + MongoDB database. "
             "Answer the user's question directly and concisely using ONLY the live database facts below. "
             "Never invent events, prices, or seat counts. Clearly mention if an event is AVAILABLE or EVENT_CLOSED. "
             "Keep replies under 120 words and use clean bullet points when listing events.\n\n"
-            f"{db_context}"
+            f"{db_context}{proposal_note}"
         )
         messages = [{"role": "system", "content": system_prompt}]
         for turn in body.history[-6:]:
@@ -321,7 +432,7 @@ async def chat_assistant(
             reply = None
 
     if not reply:
-        reply = _fallback_reply(intent, matched_events, db_context)
+        reply = _fallback_reply(intent, matched_events, db_context, proposal)
 
     latency_ms = round((time.perf_counter() - start) * 1000, 2)
     log_chat_interaction(current_user.id if current_user else 0, body.message, intent, provider, latency_ms)
@@ -332,4 +443,5 @@ async def chat_assistant(
         provider=provider,
         latency_ms=latency_ms,
         matched_events=matched_events,
+        booking_proposal=proposal,
     )

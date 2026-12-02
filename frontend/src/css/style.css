@@ -1167,6 +1167,35 @@ h1 {
   color: #fff;
 }
 
+.ai-proposal-card {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-proposal-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.ai-proposal-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ai-proposal-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
 .ai-chat-form {
   display: flex;
   gap: 8px;

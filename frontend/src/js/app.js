@@ -1819,6 +1819,74 @@ function appendChatMessage(role, text, extra = null) {
   div.className = `ai-msg ${role === "user" ? "ai-msg-user" : "ai-msg-bot"}`;
   div.textContent = text;
 
+  if (extra && extra.booking_proposal) {
+    const p = extra.booking_proposal;
+    const card = document.createElement("div");
+    card.className = "ai-proposal-card";
+    const invDesc = p.seat_labels && p.seat_labels.length
+      ? `Seats: ${p.seat_labels.join(", ")}`
+      : `${p.quantity} × ${p.ticket_type_name}`;
+    card.innerHTML = `
+      <div class="ai-proposal-title">${esc(p.event_title)}</div>
+      <div class="ai-proposal-meta">${esc(formatEventDateTime(p.schedule_start_time))}</div>
+      <div class="ai-proposal-meta">${esc(invDesc)} · <strong>${fmt(p.estimated_total)}</strong></div>
+    `;
+    const actions = document.createElement("div");
+    actions.className = "ai-proposal-actions";
+
+    const confirmBtn = document.createElement("button");
+    confirmBtn.type = "button";
+    confirmBtn.className = "btn btn-primary btn-sm";
+    confirmBtn.textContent = "Confirm & Book Now →";
+    confirmBtn.addEventListener("click", async () => {
+      if (!state.token) {
+        toast("Please sign in as a customer to finalize this booking.", "info");
+        return;
+      }
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = "Finalizing…";
+      try {
+        const payload = {
+          event_seat_ids: p.event_seat_ids || [],
+          ticket_type_quantities: p.ticket_type_id
+            ? [{ ticket_type_id: p.ticket_type_id, quantity: p.quantity }]
+            : [],
+          bypass_payment: true,
+        };
+        const booked = await api("/api/bookings", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        confirmBtn.textContent = `Confirmed (${booked.booking_ref}) ✓`;
+        toast(`Booking confirmed! Ref: ${booked.booking_ref}`, "success");
+        appendChatMessage("bot", `Booking finalized! Reference: ${booked.booking_ref} · Total: ${fmt(booked.total_amount)}`);
+        await Promise.all([loadEvents(), loadBookings()]);
+      } catch (err) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = "Confirm & Book Now →";
+        toast(err.message, "error");
+      }
+    });
+
+    const mapBtn = document.createElement("button");
+    mapBtn.type = "button";
+    mapBtn.className = "btn btn-ghost btn-sm";
+    mapBtn.textContent = "Open Seat Map";
+    mapBtn.addEventListener("click", () => {
+      if (!state.token) {
+        toast("Please sign in to open the seat map.", "info");
+        return;
+      }
+      $("aiChatPanel").classList.add("hidden");
+      openEventSheet(p.event_id);
+    });
+
+    actions.appendChild(confirmBtn);
+    actions.appendChild(mapBtn);
+    card.appendChild(actions);
+    div.appendChild(card);
+  }
+
   if (extra && Array.isArray(extra.matched_events) && extra.matched_events.length) {
     const evWrap = document.createElement("div");
     evWrap.className = "ai-msg-events";

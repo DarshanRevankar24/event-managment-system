@@ -1083,3 +1083,32 @@ def test_event_reviews_nlp_sentiment_and_summary(api, monkeypatch):
     assert summary["positive"] == 1
     assert summary["negative"] == 1
     assert summary["average_rating"] == 3.0
+
+
+def test_ai_chat_returns_booking_proposal_for_user_finalization(api, monkeypatch):
+    from app.api.routes import chat as chat_route
+    from app.core import config as app_config
+
+    monkeypatch.setattr(app_config.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(chat_route, "log_chat_interaction", lambda *args, **kwargs: None)
+
+    resp = api["client"].post(
+        "/api/chat",
+        json={"message": "Book 1 seat for Test Concert"},
+        headers={"Authorization": f"Bearer {api['token']}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["intent"] == "book_tickets"
+    proposal = data["booking_proposal"]
+    assert proposal is not None
+    assert proposal["event_id"] == api["event_id"]
+    assert proposal["event_seat_ids"] == [api["event_seat_id"]]
+
+    # Seat must still be AVAILABLE until user explicitly finalizes via POST /api/bookings
+    seats_resp = api["client"].get(
+        f"/api/schedules/{api['schedule_id']}/seats",
+        headers={"Authorization": f"Bearer {api['token']}"},
+    )
+    assert seats_resp.status_code == 200
+    assert seats_resp.json()[0]["status"] == "AVAILABLE"
