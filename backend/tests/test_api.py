@@ -993,3 +993,43 @@ def test_semantic_event_recommendations(api):
     assert data[0]["title"] == "Test Concert"
     assert data[0]["match_score"] > 0
     assert "Matches" in data[0]["reason"]
+
+
+def test_best_seats_finds_contiguous_seats_and_demand_badge(api):
+    database = api["session_factory"]()
+    first_es = database.get(EventSeat, api["event_seat_id"])
+    first_seat = database.get(Seat, first_es.seat_id)
+    second_seat = Seat(section_id=first_seat.section_id, seat_number="A2")
+    database.add(second_seat)
+    database.flush()
+    second_es = EventSeat(
+        schedule_id=api["schedule_id"],
+        seat_id=second_seat.id,
+        status=SeatStatus.available,
+        price=Decimal("499.00"),
+    )
+    database.add(second_es)
+    database.commit()
+    database.close()
+
+    user_headers = {"Authorization": f"Bearer {api['token']}"}
+    best = api["client"].get(
+        f"/api/schedules/{api['schedule_id']}/best-seats",
+        params={"count": 2},
+        headers=user_headers,
+    )
+    assert best.status_code == 200
+    payload = best.json()
+    assert payload["contiguous"] is True
+    assert [s["seat_number"] for s in payload["seats"]] == ["A1", "A2"]
+
+    # Book A1 and A2 -> 2 of 2 seats taken (100% fill) -> demand_badge set
+    book = api["client"].post(
+        "/api/bookings",
+        json={"event_seat_ids": [s["id"] for s in payload["seats"]], "bypass_payment": True},
+        headers=user_headers,
+    )
+    assert book.status_code == 201
+    ev = api["client"].get(f"/api/events/{api['event_id']}", headers=user_headers)
+    assert ev.status_code == 200
+    assert ev.json()["demand_badge"] == "Almost Sold Out"

@@ -952,6 +952,21 @@ h1 {
   border-color: rgba(255, 255, 255, 0.35);
 }
 
+.event-art-demand {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.92);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
 .schedule-btn-closed {
   opacity: 0.55;
   cursor: not-allowed !important;

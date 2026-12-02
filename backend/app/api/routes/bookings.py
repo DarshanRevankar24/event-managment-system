@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+import re
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, joinedload
@@ -14,7 +15,7 @@ from app.db.mongodb import log_activity
 from app.core.config import settings
 from app.models import (
     Booking, BookingItem, BookingStatus,
-    Event, EventSchedule, EventSeat, EventTicketType, Seat, SeatStatus, Payment, PaymentStatus, User, Venue,
+    Event, EventSchedule, EventSeat, EventTicketType, Seat, SeatStatus, Payment, PaymentStatus, User, Venue, VenueSection,
 )
 from app.api.routes.auth import get_current_user, require_customer, require_organizer
 
@@ -207,6 +208,79 @@ def get_schedule_seat_count(
         "held": held,
         "booked": booked,
         "total": available + held + booked,
+    }
+
+
+@router.get("/schedules/{schedule_id}/best-seats")
+def get_best_available_seats(
+    schedule_id: int,
+    count: int = Query(2, ge=1, le=10),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Find the best contiguous block of `count` available seats in the same row/section."""
+    schedule_exists = (
+        db.query(EventSchedule.id)
+        .join(Event, Event.id == EventSchedule.event_id)
+        .filter(EventSchedule.id == schedule_id, Event.is_active.is_(True))
+        .first()
+    )
+    if schedule_exists is None:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+
+    _expire_pending_bookings(db, schedule_id)
+
+    rows = (
+        db.query(EventSeat, Seat, VenueSection)
+        .join(Seat, Seat.id == EventSeat.seat_id)
+        .join(VenueSection, VenueSection.id == Seat.section_id)
+        .filter(EventSeat.schedule_id == schedule_id, EventSeat.status == SeatStatus.available)
+        .all()
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="No available seats for this schedule")
+
+    def _parse_seat(seat_num: str) -> tuple[str, int]:
+        m = re.match(r"^([A-Za-z]+?)(\d+)$", seat_num.strip())
+        if m:
+            return m.group(1), int(m.group(2))
+        return seat_num, 0
+
+    grouped: dict[tuple[str, str], list[tuple[int, EventSeat, Seat, VenueSection]]] = {}
+    flat: list[tuple[float, str, int, EventSeat, Seat, VenueSection]] = []
+    for es, seat, sec in rows:
+        row_key, num = _parse_seat(seat.seat_number)
+        grouped.setdefault((sec.name, row_key), []).append((num, es, seat, sec))
+        flat.append((float(es.price), row_key, num, es, seat, sec))
+
+    best_block: list[tuple[EventSeat, Seat, VenueSection]] | None = None
+    best_price = float("inf")
+    for (_sec_name, _row_key), items in sorted(grouped.items()):
+        items.sort(key=lambda x: x[0])
+        for i in range(len(items) - count + 1):
+            window = items[i : i + count]
+            if all(window[j + 1][0] - window[j][0] == 1 for j in range(count - 1)):
+                avg_price = sum(float(w[1].price) for w in window) / count
+                if avg_price < best_price:
+                    best_price = avg_price
+                    best_block = [(w[1], w[2], w[3]) for w in window]
+
+    contiguous = best_block is not None
+    if best_block is None:
+        flat.sort(key=lambda x: (x[0], x[1], x[2]))
+        best_block = [(item[3], item[4], item[5]) for item in flat[:count]]
+
+    return {
+        "contiguous": contiguous,
+        "seats": [
+            {
+                "id": es.id,
+                "seat_number": seat.seat_number,
+                "section_name": sec.name,
+                "price": float(es.price),
+            }
+            for es, seat, sec in best_block
+        ],
     }
 
 

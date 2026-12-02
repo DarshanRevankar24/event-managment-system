@@ -225,11 +225,13 @@ function formatEventDateTime(iso) {
 function buildEventCard(ev, closed) {
   const badgeClass = closed ? "event-art-badge-closed" : "event-art-badge-open";
   const badgeLabel = closed ? "Event Closed" : "Available";
+  const demandHtml = !closed && ev.demand_badge ? `<span class="event-art-demand">${esc(ev.demand_badge)}</span>` : "";
   const dateLine = formatEventDateTime(ev.next_start_time);
   return `
       <article class="event-card ${closed ? "event-card-closed" : ""}" data-event-id="${ev.id}">
         <div class="event-art" style="background:${eventGradient(ev.id)}">
           <span class="event-art-badge ${badgeClass}">${badgeLabel}</span>
+          ${demandHtml}
           <span class="event-art-letter">${esc(ev.title[0].toUpperCase())}</span>
         </div>
         <div class="event-card-body">
@@ -743,6 +745,38 @@ $("resetViewBtn").addEventListener("click", () => {
   $("theatreViewport").scrollTop = 0;
   $("theatreViewport").scrollLeft = 0;
 });
+
+if ($("autoPickSeatsBtn")) {
+  $("autoPickSeatsBtn").addEventListener("click", async () => {
+    if (!state.selectedSchedule) return;
+    try {
+      const data = await api(`/api/schedules/${state.selectedSchedule.id}/best-seats?count=2`);
+      state.selectedSeats = [];
+      document.querySelectorAll(".seat-btn.seat-selected").forEach(el => el.classList.remove("seat-selected"));
+      for (const s of data.seats) {
+        const btn = document.querySelector(`.seat-btn[data-seat-id="${s.id}"]`);
+        if (btn && !btn.disabled) {
+          btn.classList.add("seat-selected");
+          state.selectedSeats.push({
+            id: s.id,
+            seat_number: s.seat_number,
+            section_name: s.section_name,
+            price: s.price,
+          });
+        }
+      }
+      if (typeof updateOrderSidebar === "function") updateOrderSidebar();
+      toast(
+        data.contiguous
+          ? `Auto-picked adjacent seats: ${data.seats.map(s => s.seat_number).join(", ")}`
+          : `Auto-picked best available seats: ${data.seats.map(s => s.seat_number).join(", ")}`,
+        "success"
+      );
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+}
 
 /* ─── Real-time seat polling ─────────────────────────────── */
 function startPolling(scheduleId) {

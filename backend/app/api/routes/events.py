@@ -49,6 +49,7 @@ class EventOut(BaseModel):
     status: str = "AVAILABLE"
     is_closed: bool = False
     next_start_time: Optional[datetime] = None
+    demand_badge: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -85,6 +86,26 @@ def _serialize_event(event: Event, now: datetime | None = None) -> dict[str, Any
     )
     is_closed = bool(schedules) and not upcoming
     next_start = upcoming[0].start_time if upcoming else (past[0].start_time if past else None)
+
+    demand_badge: Optional[str] = None
+    if not is_closed and upcoming:
+        total_units = 0
+        taken_units = 0
+        for s in upcoming:
+            for es in getattr(s, "event_seats", []) or []:
+                total_units += 1
+                if es.status.value != "AVAILABLE":
+                    taken_units += 1
+            for tt in getattr(s, "ticket_types", []) or []:
+                total_units += tt.quantity
+                taken_units += tt.reserved_count + tt.sold_count
+        if total_units > 0:
+            fill_rate = taken_units / total_units
+            if fill_rate >= 0.9:
+                demand_badge = "Almost Sold Out"
+            elif fill_rate >= 0.7:
+                demand_badge = "Selling Fast"
+
     return {
         "id": event.id,
         "title": event.title,
@@ -98,6 +119,7 @@ def _serialize_event(event: Event, now: datetime | None = None) -> dict[str, Any
         "status": "EVENT_CLOSED" if is_closed else "AVAILABLE",
         "is_closed": is_closed,
         "next_start_time": next_start,
+        "demand_badge": demand_badge,
     }
 
 
