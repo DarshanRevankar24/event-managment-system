@@ -297,10 +297,47 @@ function updateLiveClock() {
   });
 }
 
+async function loadRecommendations() {
+  const sec = $("recommendedSection");
+  const grid = $("recommendedGrid");
+  if (!sec || !grid || !state.token) return;
+  try {
+    const q = $("searchInput") ? $("searchInput").value.trim() : "";
+    const params = new URLSearchParams({ limit: "4" });
+    if (q) params.set("query", q);
+    const recs = await api(`/api/events/recommend?${params}`);
+    if (!recs.length) {
+      sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+    grid.innerHTML = recs.map(ev => `
+      <article class="rec-card" data-event-id="${ev.id}">
+        <div class="rec-card-top">
+          <span class="rec-score">${ev.match_score}% match</span>
+          <span class="text-xs text-muted">${esc(formatEventDateTime(ev.next_start_time))}</span>
+        </div>
+        <strong style="font-size:15px;color:var(--ink)">${esc(ev.title)}</strong>
+        <p class="rec-reason">${esc(ev.reason)}</p>
+      </article>
+    `).join("");
+  } catch {
+    sec.hidden = true;
+  }
+}
+
+if ($("recommendedGrid")) {
+  $("recommendedGrid").addEventListener("click", e => {
+    const card = e.target.closest("[data-event-id]");
+    if (card) openEventSheet(Number(card.dataset.eventId));
+  });
+}
+
 async function loadEvents() {
   const grid = $("eventsGrid");
   grid.innerHTML = skeletonCards();
   updateLiveClock();
+  loadRecommendations();
 
   const params = new URLSearchParams({ limit: "50" });
   const q_search = $("searchInput").value.trim();

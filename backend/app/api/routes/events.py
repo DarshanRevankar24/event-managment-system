@@ -1,6 +1,9 @@
+from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
+import math
+import re
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,6 +15,8 @@ from sqlalchemy.orm import Session, joinedload
 from app.db.mongodb import get_event_metadata_collection
 from app.db.postgres import get_db
 from app.models import (
+    Booking,
+    BookingItem,
     Event,
     EventCategory,
     EventSchedule,
@@ -419,6 +424,107 @@ def list_my_events(
         query = query.filter(Event.organizer_id == current_user.id)
     now = datetime.now(timezone.utc)
     return [_serialize_event(event, now) for event in query.order_by(Event.created_at.desc()).all()]
+
+
+def _tokenize(text: str) -> Counter[str]:
+    tokens = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 2]
+    return Counter(tokens)
+
+
+def _cosine_similarity(a: Counter[str], b: Counter[str]) -> float:
+    if not a or not b:
+        return 0.0
+    common = set(a) & set(b)
+    dot = sum(a[k] * b[k] for k in common)
+    norm_a = math.sqrt(sum(v * v for v in a.values()))
+    norm_b = math.sqrt(sum(v * v for v in b.values()))
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
+@router.get("/events/recommend")
+def recommend_events(
+    query: Optional[str] = Query(None, max_length=200),
+    limit: int = Query(4, ge=1, le=20),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """NLP cosine-similarity semantic search and personalized event recommendations."""
+    now = datetime.now(timezone.utc)
+    events = (
+        db.query(Event)
+        .options(
+            joinedload(Event.category),
+            joinedload(Event.venue),
+            joinedload(Event.schedules),
+        )
+        .filter(Event.is_active.is_(True))
+        .all()
+    )
+
+    # Build user preference profile from past bookings + optional query
+    profile_text_parts: list[str] = []
+    if query and query.strip():
+        profile_text_parts.append(query.strip())
+
+    past_bookings = (
+        db.query(Booking)
+        .options(joinedload(Booking.items).joinedload(BookingItem.schedule).joinedload(EventSchedule.event).joinedload(Event.category))
+        .filter(Booking.user_id == current_user.id)
+        .order_by(Booking.created_at.desc())
+        .limit(10)
+        .all()
+    )
+    booked_event_ids: set[int] = set()
+    preferred_categories: Counter[str] = Counter()
+    for booking in past_bookings:
+        for item in booking.items:
+            if item.schedule and item.schedule.event:
+                ev = item.schedule.event
+                booked_event_ids.add(ev.id)
+                profile_text_parts.append(f"{ev.title} {ev.description or ''}")
+                if ev.category:
+                    preferred_categories[ev.category.name] += 1
+                    profile_text_parts.append(ev.category.name)
+
+    profile_vec = _tokenize(" ".join(profile_text_parts))
+    scored: list[dict[str, Any]] = []
+
+    for ev in events:
+        serialized = _serialize_event(ev, now)
+        if serialized["is_closed"]:
+            continue
+
+        cat_name = ev.category.name if ev.category else ""
+        city_name = ev.venue.city if ev.venue and ev.venue.city else ""
+        doc_text = f"{ev.title} {ev.description or ''} {cat_name} {city_name}"
+        try:
+            meta_doc = get_event_metadata_collection().find_one({"event_id": ev.id})
+            if meta_doc and isinstance(meta_doc.get("metadata"), dict):
+                doc_text += " " + " ".join(f"{k} {v}" for k, v in meta_doc["metadata"].items())
+        except PyMongoError:
+            pass
+
+        sim = _cosine_similarity(profile_vec, _tokenize(doc_text))
+        reason = "Upcoming live experience"
+        if query and query.strip() and sim > 0:
+            reason = f"Matches '{query.strip()}'"
+        elif cat_name and preferred_categories.get(cat_name, 0) > 0:
+            sim += 0.25
+            reason = f"Based on your interest in {cat_name}"
+        elif not profile_vec:
+            sim = 0.5
+
+        if ev.id in booked_event_ids and not (query and query.strip()):
+            sim = max(0.05, sim - 0.1)
+
+        serialized["match_score"] = min(100, round(sim * 100))
+        serialized["reason"] = reason
+        scored.append(serialized)
+
+    scored.sort(key=lambda item: (item["match_score"], item["id"]), reverse=True)
+    return scored[:limit]
 
 
 @router.get("/events/{event_id}", response_model=EventOut)

@@ -979,3 +979,17 @@ def test_ai_chat_assistant_grounds_in_database_and_logs_to_mongo(api, monkeypatc
     assert data["matched_events"][0]["title"] == "Test Concert"
     assert len(logged) == 1
     assert logged[0]["intent"] == "search_events"
+
+
+def test_semantic_event_recommendations(api):
+    resp = api["client"].get(
+        "/api/events/recommend",
+        params={"query": "concert music"},
+        headers={"Authorization": f"Bearer {api['token']}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) >= 1
+    assert data[0]["title"] == "Test Concert"
+    assert data[0]["match_score"] > 0
+    assert "Matches" in data[0]["reason"]
