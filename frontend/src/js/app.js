@@ -144,8 +144,8 @@ function updateAuthUi() {
   $("appMain").hidden    = !in_;
   if (in_) window.scrollTo({ top: 0, behavior: "instant" });
   $("appFooter").hidden  = !in_;
-  if ($("aiChatWidget")) $("aiChatWidget").hidden = !in_;
-  if ($("navAiBtn")) $("navAiBtn").hidden = !in_;
+  if ($("aiChatWidget")) $("aiChatWidget").hidden = false;
+  if ($("navAiBtn")) $("navAiBtn").hidden = false;
   $("userChip").hidden   = !in_;
   $("navBookings").hidden = !in_;
 
@@ -755,21 +755,20 @@ if ($("autoPickSeatsBtn")) {
     if (!state.selectedSchedule) return;
     try {
       const data = await api(`/api/schedules/${state.selectedSchedule.id}/best-seats?count=2`);
-      state.selectedSeats = [];
-      document.querySelectorAll(".seat-btn.seat-selected").forEach(el => el.classList.remove("seat-selected"));
+      state.selectedSeatIds.clear();
+      document.querySelectorAll(".seat-btn.seat-selected").forEach(el => {
+        el.classList.remove("seat-selected");
+        el.classList.add("seat-available");
+      });
       for (const s of data.seats) {
         const btn = document.querySelector(`.seat-btn[data-seat-id="${s.id}"]`);
         if (btn && !btn.disabled) {
+          btn.classList.remove("seat-available");
           btn.classList.add("seat-selected");
-          state.selectedSeats.push({
-            id: s.id,
-            seat_number: s.seat_number,
-            section_name: s.section_name,
-            price: s.price,
-          });
+          state.selectedSeatIds.add(s.id);
         }
       }
-      if (typeof updateOrderSidebar === "function") updateOrderSidebar();
+      updateOrderSummary();
       toast(
         data.contiguous
           ? `Auto-picked adjacent seats: ${data.seats.map(s => s.seat_number).join(", ")}`

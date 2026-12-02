@@ -10,7 +10,10 @@ from pymongo.errors import PyMongoError
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.routes.auth import get_current_user
+from app.api.routes.auth import get_optional_current_user
+import logging
+
+logger = logging.getLogger(__name__)
 from app.core.config import settings
 from app.db.mongodb import get_event_metadata_collection, log_chat_interaction
 from app.db.postgres import get_db
@@ -90,7 +93,7 @@ def _extract_intent_and_filters(message: str) -> tuple[str, dict[str, Any]]:
 
 def _gather_database_context(
     db: Session,
-    current_user: User,
+    current_user: User | None,
     message: str,
     intent: str,
     filters: dict[str, Any],
@@ -221,24 +224,31 @@ def _gather_database_context(
             for ev in events[:4]
         ]
 
-    # User's own bookings context
-    user_bookings = (
-        db.query(Booking)
-        .filter(Booking.user_id == current_user.id)
-        .order_by(Booking.created_at.desc())
-        .limit(5)
-        .all()
-    )
-    booking_lines = [
-        f"- Ref {b.booking_ref} | Status: {b.status.value} | Total: ₹{float(b.total_amount):.2f} | Created: {b.created_at.strftime('%d %b %Y')}"
-        for b in user_bookings
-    ]
+    # User's own bookings context (when signed in)
+    booking_lines: list[str] = []
+    if current_user is not None:
+        user_bookings = (
+            db.query(Booking)
+            .filter(Booking.user_id == current_user.id)
+            .order_by(Booking.created_at.desc())
+            .limit(5)
+            .all()
+        )
+        booking_lines = [
+            f"- Ref {b.booking_ref} | Status: {b.status.value} | Total: ₹{float(b.total_amount):.2f} | Created: {b.created_at.strftime('%d %b %Y')}"
+            for b in user_bookings
+        ]
+        user_desc = f"{current_user.name} (Role: {current_user.role.value})"
+        bookings_str = "\n".join(booking_lines) if booking_lines else "No bookings yet."
+    else:
+        user_desc = "Guest (not signed in yet)"
+        bookings_str = "Sign in to view your personal bookings."
 
     full_context = (
         f"Current UTC Time: {now.strftime('%d %b %Y %I:%M %p UTC')}\n"
-        f"Authenticated User: {current_user.name} (Role: {current_user.role.value})\n\n"
+        f"Authenticated User: {user_desc}\n\n"
         f"Live Events in PostgreSQL:\n" + ("\n".join(context_lines) if context_lines else "No active events.") + "\n\n"
-        f"User's Recent Bookings:\n" + ("\n".join(booking_lines) if booking_lines else "No bookings yet.")
+        f"User's Recent Bookings:\n{bookings_str}"
     )
     return full_context, summaries[:5]
 
@@ -262,7 +272,7 @@ def _fallback_reply(intent: str, summaries: list[MatchedEventSummary], context: 
 async def chat_assistant(
     body: ChatRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User | None = Depends(get_optional_current_user),
 ):
     """Database-grounded AI/NLP assistant powered by Groq with local fallback and MongoDB chat logging."""
     start = time.perf_counter()
@@ -275,7 +285,7 @@ async def chat_assistant(
     if settings.GROQ_API_KEY:
         system_prompt = (
             "You are Gather AI, a helpful event booking assistant connected to a live PostgreSQL + MongoDB database. "
-            "Answer the user's question concisely using ONLY the live database facts below. "
+            "Answer the user's question directly and concisely using ONLY the live database facts below. "
             "Never invent events, prices, or seat counts. Clearly mention if an event is AVAILABLE or EVENT_CLOSED. "
             "Keep replies under 120 words and use clean bullet points when listing events.\n\n"
             f"{db_context}"
@@ -286,7 +296,7 @@ async def chat_assistant(
         messages.append({"role": "user", "content": body.message})
 
         try:
-            async with httpx.AsyncClient(timeout=12.0) as client:
+            async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.post(
                     GROQ_CHAT_URL,
                     headers={
@@ -297,21 +307,24 @@ async def chat_assistant(
                         "model": settings.GROQ_MODEL,
                         "messages": messages,
                         "temperature": 0.2,
-                        "max_tokens": 300,
+                        "max_tokens": 350,
                     },
                 )
             if resp.status_code == 200:
                 data = resp.json()
                 reply = data["choices"][0]["message"]["content"].strip()
                 provider = f"groq:{settings.GROQ_MODEL}"
+            else:
+                logger.warning("Groq API returned %s: %s", resp.status_code, resp.text[:250])
         except Exception:
+            logger.exception("Groq API request failed")
             reply = None
 
     if not reply:
         reply = _fallback_reply(intent, matched_events, db_context)
 
     latency_ms = round((time.perf_counter() - start) * 1000, 2)
-    log_chat_interaction(current_user.id, body.message, intent, provider, latency_ms)
+    log_chat_interaction(current_user.id if current_user else 0, body.message, intent, provider, latency_ms)
 
     return ChatResponse(
         reply=reply,

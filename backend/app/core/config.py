@@ -42,7 +42,7 @@ class Settings(BaseSettings):
 
     # AI / NLP (Groq)
     GROQ_API_KEY: str = ""
-    GROQ_MODEL: str = "llama-3.1-8b-instant"
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
 
     # Production hardening
     CORS_ORIGINS: str = "*"
