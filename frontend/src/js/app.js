@@ -142,6 +142,7 @@ function updateAuthUi() {
   const in_ = Boolean(state.token && state.user);
   $("authGate").hidden   = in_;
   $("appMain").hidden    = !in_;
+  if (in_) window.scrollTo({ top: 0, behavior: "instant" });
   $("appFooter").hidden  = !in_;
   $("userChip").hidden   = !in_;
   $("navBookings").hidden = !in_;

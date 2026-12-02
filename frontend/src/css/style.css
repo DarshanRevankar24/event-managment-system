@@ -2203,12 +2203,13 @@ h1 {
   display: grid;
   grid-template-columns: auto auto 1fr auto;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   width: 100%;
   padding: 14px 16px;
   border: 1.5px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
   transition: all var(--transition);
@@ -2216,10 +2217,11 @@ h1 {
 }
 .schedule-btn:hover { border-color: var(--accent); background: var(--accent-light); }
 .schedule-btn-active { border-color: var(--accent) !important; background: var(--accent-light) !important; box-shadow: 0 0 0 3px var(--accent-glow); }
-.schedule-date { font-weight: 700; font-size: 15px; }
+.schedule-date { font-weight: 700; font-size: 15px; color: var(--ink); }
 .schedule-time { font-size: 13px; color: var(--muted); }
-.schedule-price { text-align: right; font-weight: 700; color: var(--accent); font-size: 15px; }
-.schedule-end { font-size: 11px; color: var(--muted); grid-column: span 4; }
+.schedule-price { text-align: right; font-weight: 700; color: var(--accent); font-size: 15px; grid-column: 4; }
+.schedule-end { font-size: 11px; color: var(--muted); grid-column: 1 / 4; }
+.schedule-status-tag { justify-self: end; grid-column: 4; }
 
 /* ── Ticket tier layout ── */
 .ticket-tier {
