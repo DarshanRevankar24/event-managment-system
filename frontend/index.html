@@ -474,6 +474,26 @@
         <h3 class="subsection-title">Pricing</h3>
         <div id="sheetPriceList" class="price-list"></div>
       </div>
+
+      <!-- Reviews & NLP Sentiment -->
+      <div id="sheetReviewsSection" class="sheet-reviews">
+        <div class="sheet-reviews-header">
+          <h3 class="subsection-title" style="margin:0">Reviews &amp; NLP Sentiment</h3>
+          <span id="sheetSentimentBadge" class="sentiment-pill sentiment-neutral">No reviews yet</span>
+        </div>
+        <div id="sheetReviewsList" class="sheet-reviews-list"></div>
+        <form id="sheetReviewForm" class="sheet-review-form">
+          <select id="reviewRating" class="form-select" style="width:92px;flex:none">
+            <option value="5">5 ★</option>
+            <option value="4">4 ★</option>
+            <option value="3">3 ★</option>
+            <option value="2">2 ★</option>
+            <option value="1">1 ★</option>
+          </select>
+          <input id="reviewComment" class="form-input" type="text" maxlength="500" placeholder="Share your thoughts (NLP sentiment analyzed)…" required>
+          <button class="btn btn-primary btn-sm" type="submit">Post</button>
+        </form>
+      </div>
     </div>
 
     <div class="sheet-footer">

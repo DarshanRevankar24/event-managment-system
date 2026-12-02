@@ -54,6 +54,10 @@ def get_chat_logs_collection():
     return get_mongo_db()["chat_logs"]
 
 
+def get_event_reviews_collection():
+    return get_mongo_db()["event_reviews"]
+
+
 # ---------------------------------------------------------------------------
 # Health-check helper
 # ---------------------------------------------------------------------------

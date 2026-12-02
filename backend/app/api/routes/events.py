@@ -12,7 +12,7 @@ from pymongo.errors import PyMongoError
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.db.mongodb import get_event_metadata_collection
+from app.db.mongodb import get_event_metadata_collection, get_event_reviews_collection
 from app.db.postgres import get_db
 from app.models import (
     Booking,
@@ -590,6 +590,125 @@ def list_schedules(
         .all()
     )
     return [_serialize_schedule(schedule, now) for schedule in schedules]
+
+
+_POSITIVE_WORDS = {
+    "amazing", "awesome", "best", "brilliant", "clean", "enjoyed", "excellent",
+    "fantastic", "fun", "good", "great", "incredible", "loved", "love", "nice",
+    "outstanding", "perfect", "smooth", "superb", "wonderful", "worth",
+}
+_NEGATIVE_WORDS = {
+    "awful", "bad", "boring", "crowded", "delayed", "disappointed", "horrible",
+    "loud", "mess", "overpriced", "poor", "rude", "slow", "terrible", "waste", "worst",
+}
+
+
+class ReviewCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(min_length=2, max_length=1000)
+
+
+def _analyze_sentiment(comment: str, rating: int) -> tuple[str, float]:
+    tokens = re.findall(r"[a-z]+", comment.lower())
+    pos = sum(1 for t in tokens if t in _POSITIVE_WORDS)
+    neg = sum(1 for t in tokens if t in _NEGATIVE_WORDS)
+    raw = (rating - 3) * 0.35 + (pos - neg) * 0.25
+    score = round(max(-1.0, min(1.0, raw)), 2)
+    if score >= 0.2:
+        return "positive", score
+    if score <= -0.2:
+        return "negative", score
+    return "neutral", score
+
+
+@router.get("/events/{event_id}/reviews")
+def list_event_reviews(
+    event_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Fetch event reviews and NLP sentiment summary from MongoDB."""
+    event = db.query(Event.id).filter(Event.id == event_id, Event.is_active.is_(True)).first()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+    try:
+        docs = list(
+            get_event_reviews_collection()
+            .find({"event_id": event_id})
+            .sort("created_at", -1)
+            .limit(20)
+        )
+    except PyMongoError as error:
+        raise HTTPException(status_code=503, detail="Event reviews are temporarily unavailable") from error
+
+    reviews = [
+        {
+            "user_name": d.get("user_name", "Attendee"),
+            "rating": d.get("rating", 5),
+            "comment": d.get("comment", ""),
+            "sentiment": d.get("sentiment", "neutral"),
+            "sentiment_score": d.get("sentiment_score", 0.0),
+            "created_at": d.get("created_at"),
+        }
+        for d in docs
+    ]
+    total = len(reviews)
+    pos_count = sum(1 for r in reviews if r["sentiment"] == "positive")
+    neu_count = sum(1 for r in reviews if r["sentiment"] == "neutral")
+    neg_count = sum(1 for r in reviews if r["sentiment"] == "negative")
+    avg_rating = round(sum(r["rating"] for r in reviews) / total, 2) if total else 0.0
+    return {
+        "event_id": event_id,
+        "reviews": reviews,
+        "sentiment_summary": {
+            "total": total,
+            "positive": pos_count,
+            "neutral": neu_count,
+            "negative": neg_count,
+            "average_rating": avg_rating,
+        },
+    }
+
+
+@router.post("/events/{event_id}/reviews", status_code=201)
+def create_event_review(
+    event_id: int,
+    body: ReviewCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Post an event review with automatic NLP sentiment scoring stored in MongoDB."""
+    event = db.query(Event.id).filter(Event.id == event_id, Event.is_active.is_(True)).first()
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+
+    sentiment, score = _analyze_sentiment(body.comment, body.rating)
+    doc = {
+        "event_id": event_id,
+        "user_id": current_user.id,
+        "user_name": current_user.name,
+        "rating": body.rating,
+        "comment": body.comment.strip(),
+        "sentiment": sentiment,
+        "sentiment_score": score,
+        "created_at": datetime.now(timezone.utc),
+    }
+    try:
+        get_event_reviews_collection().insert_one(doc)
+    except PyMongoError as error:
+        raise HTTPException(status_code=503, detail="Event reviews are temporarily unavailable") from error
+
+    return {
+        "event_id": event_id,
+        "user_name": doc["user_name"],
+        "rating": doc["rating"],
+        "comment": doc["comment"],
+        "sentiment": sentiment,
+        "sentiment_score": score,
+        "created_at": doc["created_at"],
+    }
 
 
 @router.get("/events/{event_id}/metadata")

@@ -436,6 +436,9 @@ async function openEventSheet(eventId) {
       ).join("");
     }).catch(() => { $("sheetEventMeta").innerHTML = ""; });
 
+    // Reviews & NLP Sentiment (isolated)
+    loadEventReviews(eventId);
+
     // Schedules
     if (!schedules.length) {
       $("sheetSchedules").innerHTML = `<p class="text-muted text-sm">No sessions available yet.</p>`;
@@ -1891,6 +1894,60 @@ if ($("aiChatForm")) {
   $("aiChatForm").addEventListener("submit", e => {
     e.preventDefault();
     sendChatMessage($("aiChatInput").value);
+  });
+}
+
+async function loadEventReviews(eventId) {
+  const list = $("sheetReviewsList");
+  const badge = $("sheetSentimentBadge");
+  if (!list || !badge) return;
+  list.innerHTML = `<p class="text-muted text-xs">Loading reviews…</p>`;
+  try {
+    const data = await api(`/api/events/${eventId}/reviews`);
+    const sum = data.sentiment_summary || {};
+    if (!sum.total) {
+      badge.className = "sentiment-pill sentiment-neutral";
+      badge.textContent = "No reviews yet";
+      list.innerHTML = `<p class="text-muted text-xs">Be the first to review this event.</p>`;
+      return;
+    }
+    const posPct = Math.round((sum.positive / sum.total) * 100);
+    badge.className = `sentiment-pill ${posPct >= 60 ? "sentiment-positive" : posPct <= 30 ? "sentiment-negative" : "sentiment-neutral"}`;
+    badge.textContent = `${posPct}% Positive · ★ ${sum.average_rating}`;
+    list.innerHTML = data.reviews.map(r => `
+      <div class="review-item">
+        <div class="review-item-top">
+          <strong>${esc(r.user_name)} · ${r.rating}★</strong>
+          <span class="sentiment-pill sentiment-${esc(r.sentiment)}">${esc(r.sentiment)}</span>
+        </div>
+        <p style="margin:0;color:var(--ink-2)">${esc(r.comment)}</p>
+      </div>
+    `).join("");
+  } catch {
+    badge.className = "sentiment-pill sentiment-neutral";
+    badge.textContent = "Reviews offline";
+    list.innerHTML = "";
+  }
+}
+
+if ($("sheetReviewForm")) {
+  $("sheetReviewForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (!state.selectedEvent) return;
+    const rating = Number($("reviewRating").value);
+    const comment = $("reviewComment").value.trim();
+    if (!comment) return;
+    try {
+      const res = await api(`/api/events/${state.selectedEvent.id}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({ rating, comment }),
+      });
+      $("reviewComment").value = "";
+      toast(`Review posted (NLP sentiment: ${res.sentiment})`, "success");
+      await loadEventReviews(state.selectedEvent.id);
+    } catch (err) {
+      toast(err.message, "error");
+    }
   });
 }
 

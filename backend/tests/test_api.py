@@ -1033,3 +1033,53 @@ def test_best_seats_finds_contiguous_seats_and_demand_badge(api):
     ev = api["client"].get(f"/api/events/{api['event_id']}", headers=user_headers)
     assert ev.status_code == 200
     assert ev.json()["demand_badge"] == "Almost Sold Out"
+
+
+def test_event_reviews_nlp_sentiment_and_summary(api, monkeypatch):
+    from app.api.routes import events
+
+    docs = []
+
+    class FakeCursor:
+        def __init__(self, items):
+            self.items = items
+
+        def sort(self, field, direction):
+            return self
+
+        def limit(self, n):
+            return self.items[:n]
+
+    class FakeReviewsCollection:
+        def insert_one(self, doc):
+            docs.insert(0, doc)
+
+        def find(self, query):
+            return FakeCursor([d for d in docs if d["event_id"] == query["event_id"]])
+
+    monkeypatch.setattr(events, "get_event_reviews_collection", FakeReviewsCollection)
+    headers = {"Authorization": f"Bearer {api['token']}"}
+
+    r1 = api["client"].post(
+        f"/api/events/{api['event_id']}/reviews",
+        json={"rating": 5, "comment": "Amazing concert, loved the music!"},
+        headers=headers,
+    )
+    assert r1.status_code == 201
+    assert r1.json()["sentiment"] == "positive"
+
+    r2 = api["client"].post(
+        f"/api/events/{api['event_id']}/reviews",
+        json={"rating": 1, "comment": "Terrible and boring experience, worst event."},
+        headers=headers,
+    )
+    assert r2.status_code == 201
+    assert r2.json()["sentiment"] == "negative"
+
+    listing = api["client"].get(f"/api/events/{api['event_id']}/reviews", headers=headers)
+    assert listing.status_code == 200
+    summary = listing.json()["sentiment_summary"]
+    assert summary["total"] == 2
+    assert summary["positive"] == 1
+    assert summary["negative"] == 1
+    assert summary["average_rating"] == 3.0
