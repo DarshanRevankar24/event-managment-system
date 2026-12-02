@@ -950,3 +950,32 @@ def test_security_and_request_id_headers_present(api):
     assert response.headers.get("X-Frame-Options") == "DENY"
     assert response.headers.get("X-Request-ID")
     assert response.headers.get("X-Process-Time-Ms")
+
+
+def test_ai_chat_assistant_grounds_in_database_and_logs_to_mongo(api, monkeypatch):
+    from app.api.routes import chat as chat_route
+    from app.core import config as app_config
+
+    logged = []
+    monkeypatch.setattr(app_config.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(
+        chat_route,
+        "log_chat_interaction",
+        lambda user_id, msg, intent, provider, latency_ms: logged.append(
+            {"user_id": user_id, "message": msg, "intent": intent, "provider": provider}
+        ),
+    )
+
+    resp = api["client"].post(
+        "/api/chat",
+        json={"message": "Show available concerts under ₹600"},
+        headers={"Authorization": f"Bearer {api['token']}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["intent"] == "search_events"
+    assert data["provider"] == "local-nlp"
+    assert data["matched_events"]
+    assert data["matched_events"][0]["title"] == "Test Concert"
+    assert len(logged) == 1
+    assert logged[0]["intent"] == "search_events"

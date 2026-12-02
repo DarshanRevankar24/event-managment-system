@@ -50,6 +50,10 @@ def get_activity_logs_collection():
     return get_mongo_db()["activity_logs"]
 
 
+def get_chat_logs_collection():
+    return get_mongo_db()["chat_logs"]
+
+
 # ---------------------------------------------------------------------------
 # Health-check helper
 # ---------------------------------------------------------------------------
@@ -76,3 +80,26 @@ def log_activity(action: str, user_id: int, booking_id: int) -> None:
         )
     except PyMongoError:
         logger.exception("Could not persist MongoDB activity event: %s", action)
+
+
+def log_chat_interaction(
+    user_id: int,
+    message: str,
+    intent: str,
+    provider: str,
+    latency_ms: float,
+) -> None:
+    """Persist AI chatbot interaction telemetry to MongoDB chat_logs without blocking responses."""
+    try:
+        get_chat_logs_collection().insert_one(
+            {
+                "user_id": user_id,
+                "message": message[:500],
+                "intent": intent,
+                "provider": provider,
+                "latency_ms": round(latency_ms, 2),
+                "created_at": datetime.now(timezone.utc),
+            }
+        )
+    except PyMongoError:
+        logger.exception("Could not persist MongoDB chat log")

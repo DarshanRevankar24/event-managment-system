@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "replace_with_a_long_random_secret"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
+    # AI / NLP (Groq)
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "llama-3.1-8b-instant"
+
     # Production hardening
     CORS_ORIGINS: str = "*"
     DB_POOL_SIZE: int = Field(default=10, gt=0)

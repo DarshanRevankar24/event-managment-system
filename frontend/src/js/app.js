@@ -144,6 +144,7 @@ function updateAuthUi() {
   $("appMain").hidden    = !in_;
   if (in_) window.scrollTo({ top: 0, behavior: "instant" });
   $("appFooter").hidden  = !in_;
+  if ($("aiChatWidget")) $("aiChatWidget").hidden = !in_;
   $("userChip").hidden   = !in_;
   $("navBookings").hidden = !in_;
 
@@ -1732,6 +1733,94 @@ async function loadOrganizerData() {
   }
   $("inventorySchedule").innerHTML = schedOpts.join("") || `<option value="">Create a schedule first</option>`;
   if (schedOpts.length) await loadOwnerInventory();
+}
+
+/* ─── AI / NLP Assistant Chat Widget ────────────────────── */
+const chatHistory = [];
+
+function appendChatMessage(role, text, extra = null) {
+  const box = $("aiChatMessages");
+  if (!box) return;
+  const div = document.createElement("div");
+  div.className = `ai-msg ${role === "user" ? "ai-msg-user" : "ai-msg-bot"}`;
+  div.textContent = text;
+
+  if (extra && Array.isArray(extra.matched_events) && extra.matched_events.length) {
+    const evWrap = document.createElement("div");
+    evWrap.className = "ai-msg-events";
+    for (const ev of extra.matched_events) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ai-msg-event-btn";
+      btn.textContent = `${ev.title} (${ev.status === "EVENT_CLOSED" ? "Closed" : "Open"}) →`;
+      btn.addEventListener("click", () => {
+        $("aiChatPanel").classList.add("hidden");
+        openEventSheet(ev.id);
+      });
+      evWrap.appendChild(btn);
+    }
+    div.appendChild(evWrap);
+  }
+
+  if (extra && extra.intent) {
+    const meta = document.createElement("span");
+    meta.className = "ai-msg-meta";
+    meta.textContent = `${extra.intent} · ${extra.provider} · ${extra.latency_ms}ms`;
+    div.appendChild(meta);
+  }
+
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendChatMessage(messageText) {
+  const text = (messageText || "").trim();
+  if (!text) return;
+  const input = $("aiChatInput");
+  const sendBtn = $("aiChatSend");
+  appendChatMessage("user", text);
+  if (input) input.value = "";
+  if (sendBtn) sendBtn.disabled = true;
+
+  try {
+    const res = await api("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: text, history: chatHistory.slice(-6) }),
+    });
+    chatHistory.push({ role: "user", content: text });
+    chatHistory.push({ role: "assistant", content: res.reply });
+    appendChatMessage("bot", res.reply, res);
+  } catch (err) {
+    appendChatMessage("bot", `Could not reach AI assistant: ${err.message}`);
+  } finally {
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+if ($("aiChatFab")) {
+  $("aiChatFab").addEventListener("click", () => {
+    $("aiChatPanel").classList.toggle("hidden");
+    if (!$("aiChatPanel").classList.contains("hidden")) {
+      $("aiChatInput").focus();
+    }
+  });
+}
+if ($("aiChatClose")) {
+  $("aiChatClose").addEventListener("click", () => {
+    $("aiChatPanel").classList.add("hidden");
+  });
+}
+if ($("aiChatChips")) {
+  $("aiChatChips").addEventListener("click", e => {
+    const chip = e.target.closest("[data-prompt]");
+    if (chip) sendChatMessage(chip.dataset.prompt);
+  });
+}
+if ($("aiChatForm")) {
+  $("aiChatForm").addEventListener("submit", e => {
+    e.preventDefault();
+    sendChatMessage($("aiChatInput").value);
+  });
 }
 
 /* ─── Init ───────────────────────────────────────────────── */

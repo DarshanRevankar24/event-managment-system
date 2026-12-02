@@ -16,7 +16,7 @@ from app.db.postgres import Base, SessionLocal, engine
 import app.models  # noqa: F401
 
 # Import routers
-from app.api.routes import health, auth, events, bookings
+from app.api.routes import health, auth, events, bookings, chat
 from app.api.routes.bookings import _expire_pending_bookings
 
 logger = logging.getLogger("gather.api")
@@ -143,3 +143,4 @@ app.include_router(health.router, tags=["Health"])
 app.include_router(auth.router,   prefix="/api/auth",   tags=["Auth"])
 app.include_router(events.router, prefix="/api",        tags=["Events"])
 app.include_router(bookings.router, prefix="/api",      tags=["Bookings"])
+app.include_router(chat.router,   prefix="/api",        tags=["AI Assistant"])
