@@ -145,6 +145,7 @@ function updateAuthUi() {
   if (in_) window.scrollTo({ top: 0, behavior: "instant" });
   $("appFooter").hidden  = !in_;
   if ($("aiChatWidget")) $("aiChatWidget").hidden = !in_;
+  if ($("navAiBtn")) $("navAiBtn").hidden = !in_;
   $("userChip").hidden   = !in_;
   $("navBookings").hidden = !in_;
 
@@ -1877,6 +1878,12 @@ if ($("aiChatFab")) {
     if (!$("aiChatPanel").classList.contains("hidden")) {
       $("aiChatInput").focus();
     }
+  });
+}
+if ($("navAiBtn")) {
+  $("navAiBtn").addEventListener("click", () => {
+    $("aiChatPanel").classList.remove("hidden");
+    $("aiChatInput").focus();
   });
 }
 if ($("aiChatClose")) {

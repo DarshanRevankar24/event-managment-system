@@ -134,6 +134,17 @@ def _gather_database_context(
     summaries: list[MatchedEventSummary] = []
     context_lines: list[str] = []
 
+    # Batch-fetch MongoDB metadata once (instead of N separate find_one calls)
+    metadata_by_event: dict[int, dict[str, Any]] = {}
+    if events:
+        try:
+            event_ids = [ev.id for ev in events]
+            for doc in get_event_metadata_collection().find({"event_id": {"$in": event_ids}}):
+                if isinstance(doc.get("event_id"), int) and isinstance(doc.get("metadata"), dict):
+                    metadata_by_event[doc["event_id"]] = doc["metadata"]
+        except PyMongoError:
+            pass
+
     for ev in events:
         schedules = list(ev.schedules or [])
         upcoming = sorted([s for s in schedules if _as_utc(s.start_time) > now], key=lambda s: _as_utc(s.start_time))
@@ -154,15 +165,11 @@ def _gather_database_context(
         venue_name = ev.venue.name if ev.venue else "TBA"
         cat_name = ev.category.name if ev.category else "Event"
 
-        # Optional MongoDB metadata snippet
         meta_note = ""
-        try:
-            doc = get_event_metadata_collection().find_one({"event_id": ev.id})
-            if doc and isinstance(doc.get("metadata"), dict) and doc["metadata"]:
-                meta_pairs = ", ".join(f"{k}: {v}" for k, v in list(doc["metadata"].items())[:4])
-                meta_note = f" | Details: {meta_pairs}"
-        except PyMongoError:
-            pass
+        meta_dict = metadata_by_event.get(ev.id)
+        if meta_dict:
+            meta_pairs = ", ".join(f"{k}: {v}" for k, v in list(meta_dict.items())[:4])
+            meta_note = f" | Details: {meta_pairs}"
 
         summary = MatchedEventSummary(
             id=ev.id,
@@ -179,12 +186,14 @@ def _gather_database_context(
         # Relevance filter for matched_events cards
         if intent == "closed_events" and not is_closed:
             continue
+        if "available" in text_lower and is_closed:
+            continue
         if max_price is not None and (min_price is None or min_price > max_price):
             continue
         city_match = city and city.lower() in text_lower
         cat_match = cat_name.lower() in text_lower
         title_match = any(tok in ev.title.lower() for tok in text_lower.split() if len(tok) > 3)
-        if intent in ("search_events", "check_availability") and (city_match or cat_match or title_match or max_price is not None):
+        if intent in ("search_events", "check_availability") and (city_match or cat_match or title_match or max_price is not None or "available" in text_lower):
             summaries.append(summary)
         elif intent in ("closed_events", "general_assistant"):
             summaries.append(summary)
