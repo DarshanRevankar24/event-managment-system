@@ -157,8 +157,9 @@ def _gather_database_context(
     text_lower = message.lower()
     max_price = filters.get("max_price")
 
-    summaries: list[MatchedEventSummary] = []
+    scored_summaries: list[tuple[int, MatchedEventSummary]] = []
     context_lines: list[str] = []
+    query_tokens = [t for t in re.findall(r"[a-z0-9]+", text_lower) if len(t) >= 2]
 
     # Batch-fetch MongoDB metadata once (instead of N separate find_one calls)
     metadata_by_event: dict[int, dict[str, Any]] = {}
@@ -216,13 +217,21 @@ def _gather_database_context(
             continue
         if max_price is not None and (min_price is None or min_price > max_price):
             continue
-        city_match = city and city.lower() in text_lower
+        city_match = bool(city and city.lower() in text_lower)
         cat_match = cat_name.lower() in text_lower
-        title_match = any(tok in ev.title.lower() for tok in text_lower.split() if len(tok) > 3)
-        if intent in ("search_events", "check_availability", "book_tickets") and (city_match or cat_match or title_match or max_price is not None or "available" in text_lower):
-            summaries.append(summary)
+        title_lower = ev.title.lower()
+        title_tokens = set(re.findall(r"[a-z0-9]+", title_lower))
+        title_hits = sum(1 for tok in query_tokens if tok in title_tokens or (len(tok) > 3 and tok in title_lower))
+        relevance = title_hits * 10 + (4 if cat_match else 0) + (2 if city_match else 0)
+        if not is_closed and intent in ("book_tickets", "search_events", "check_availability"):
+            relevance += 1
+
+        if intent in ("search_events", "check_availability", "book_tickets") and (
+            city_match or cat_match or title_hits > 0 or max_price is not None or "available" in text_lower
+        ):
+            scored_summaries.append((relevance, summary))
         elif intent in ("closed_events", "general_assistant"):
-            summaries.append(summary)
+            scored_summaries.append((relevance, summary))
 
         time_str = next_start.strftime("%d %b %Y %I:%M %p UTC") if next_start else "TBA"
         price_str = f"₹{min_price:.0f}" if min_price is not None else "TBA"
@@ -230,6 +239,9 @@ def _gather_database_context(
             f"- [ID {ev.id}] {ev.title} | Category: {cat_name} | Venue: {venue_name} ({city or 'N/A'}) | "
             f"Status: {status} | Next Show: {time_str} | Min Price: {price_str} | Available Tickets/Seats: {avail_inv}{meta_note}"
         )
+
+    scored_summaries.sort(key=lambda item: item[0], reverse=True)
+    summaries = [item[1] for item in scored_summaries]
 
     if not summaries:
         summaries = [

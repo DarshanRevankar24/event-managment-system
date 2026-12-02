@@ -1112,3 +1112,63 @@ def test_ai_chat_returns_booking_proposal_for_user_finalization(api, monkeypatch
     )
     assert seats_resp.status_code == 200
     assert seats_resp.json()[0]["status"] == "AVAILABLE"
+
+
+def test_ai_chat_prioritizes_title_match_over_city_match(api, monkeypatch):
+    from app.api.routes import chat as chat_route
+    from app.core import config as app_config
+
+    monkeypatch.setattr(app_config.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(chat_route, "log_chat_interaction", lambda *args, **kwargs: None)
+
+    # Create a second event in Mumbai with a later timestamp (would normally appear first)
+    database = api["session_factory"]()
+    base_ev = database.get(Event, api["event_id"])
+    other_ev = Event(
+        title="Zakir Khan Live",
+        description="Comedy show",
+        category_id=base_ev.category_id,
+        venue_id=base_ev.venue_id,
+        organizer_id=base_ev.organizer_id,
+        is_active=True,
+    )
+    target_ev = Event(
+        title="Bengaluru FC vs Mumbai City FC",
+        description="Football match",
+        category_id=base_ev.category_id,
+        venue_id=base_ev.venue_id,
+        organizer_id=base_ev.organizer_id,
+        is_active=True,
+    )
+    database.add_all([other_ev, target_ev])
+    database.flush()
+
+    target_sched = EventSchedule(
+        event_id=target_ev.id,
+        start_time=datetime.now(timezone.utc) + timedelta(days=2),
+        base_price=Decimal("399.00"),
+    )
+    database.add(target_sched)
+    database.flush()
+
+    first_seat = database.query(Seat).first()
+    database.add(
+        EventSeat(
+            schedule_id=target_sched.id,
+            seat_id=first_seat.id,
+            status=SeatStatus.available,
+            price=Decimal("399.00"),
+        )
+    )
+    database.commit()
+    database.close()
+
+    resp = api["client"].post(
+        "/api/chat",
+        json={"message": "Book 1 seat for bengaluru fc vs mumbai fc"},
+        headers={"Authorization": f"Bearer {api['token']}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["booking_proposal"] is not None
+    assert data["booking_proposal"]["event_title"] == "Bengaluru FC vs Mumbai City FC"
