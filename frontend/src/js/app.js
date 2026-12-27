@@ -923,13 +923,42 @@ $("seatMapContainer").addEventListener("click", e => {
   updateOrderSummary();
 });
 
-/* seat tooltip */
+function describeSeatSightline(seat, layoutMode) {
+  if (!seat) return "";
+  const sec = (seat.section_name || "").toLowerCase();
+  const { row } = parseSeatNumber(seat.seat_number || "");
+  const isFront = sec.includes("front") || sec.includes("vip") || sec.includes("pit") || row.endsWith("A") || row.endsWith("B");
+  const isUpper = sec.includes("balcony") || sec.includes("upper") || sec.includes("dress");
+  if (layoutMode === "stadium") {
+    if (isFront) return "Inner Bowl · Direct Pitch View";
+    if (isUpper) return "Upper Tier · Panoramic Ground View";
+    return "Mid Bowl · Full 360° Oval Sightline";
+  }
+  if (layoutMode === "concert_hall" || layoutMode === "outdoor") {
+    if (isFront) return "Front Pit · Close to Stage & Ramp";
+    if (isUpper) return "Elevated Tier · Full Lightshow View";
+    return "Main Floor · Balanced Acoustics";
+  }
+  if (layoutMode === "conference") {
+    return isFront ? "Front Row · Close to Speaker Podium" : "Main Hall · Clear Presentation View";
+  }
+  if (isFront) return "Front Row · Immersive Screen";
+  if (isUpper) return "Balcony · Elevated Wide View";
+  return "Center Sweet Spot · Optimal Audio & View";
+}
+
+/* seat tooltip + sightline preview */
 $("seatMapContainer").addEventListener("mouseover", e => {
   const btn = e.target.closest("[data-seat-id]");
   const tip = $("seatTooltip");
   if (!btn) { tip.hidden = true; return; }
+  const seat = state.seatById.get(Number(btn.dataset.seatId));
+  const sightline = describeSeatSightline(seat, resolveLayoutMode());
   tip.hidden = false;
-  tip.textContent = `${btn.dataset.seatNum}  ·  ₹${btn.dataset.seatPrice}`;
+  tip.textContent = `${btn.dataset.seatNum} · ₹${btn.dataset.seatPrice} · ${sightline}`;
+  if ($("seatMapSubtitle")) {
+    $("seatMapSubtitle").textContent = `View from ${btn.dataset.seatNum} (${seat?.section_name || "Main"}): ${sightline}`;
+  }
   const rect = btn.getBoundingClientRect();
   const mRect = $("bookingModal").getBoundingClientRect();
   tip.style.left = `${rect.left - mRect.left + rect.width/2}px`;
