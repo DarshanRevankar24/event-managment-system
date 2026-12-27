@@ -545,7 +545,12 @@
 
           <!-- Theatre SVG map -->
           <div class="theatre-container">
-            <h3 id="bookingModalTitle" class="modal-section-title">Select your seats</h3>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <h3 id="bookingModalTitle" class="modal-section-title" style="margin:0">Select your seats</h3>
+              <span class="hold-timer-pill" id="holdTimerBadge" title="Seats are held for 15 minutes once reserved">
+                ⏱ <span id="holdTimerText">15:00</span>
+              </span>
+            </div>
             <p class="text-muted text-sm" id="seatMapSubtitle">Click a green seat to select it.</p>
 
             <!-- Seat map controls -->

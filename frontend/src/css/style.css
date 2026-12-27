@@ -3085,7 +3085,26 @@ h1 {
   background: linear-gradient(180deg, #c7d2fe 0%, #6366f1 100%);
 }
 
-/* Conference Podium */
+.conference-podium { /* placeholder */ }
+
+/* Live Hold Countdown Timer */
+.hold-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--accent-light);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hold-timer-urgent {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
 .theatre-screen.layout-conference {
   width: 44%;
   max-width: 260px;

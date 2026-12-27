@@ -511,7 +511,40 @@ function closeSheet() {
 }
 
 /* ─── Booking Modal ──────────────────────────────────────── */
+let holdTimerInterval = null;
+let holdDeadlineMs = 0;
+
+function stopHoldTimer() {
+  if (holdTimerInterval) {
+    clearInterval(holdTimerInterval);
+    holdTimerInterval = null;
+  }
+}
+
+function startHoldTimer(minutes = 15) {
+  stopHoldTimer();
+  holdDeadlineMs = Date.now() + minutes * 60 * 1000;
+  const tick = () => {
+    const el = $("holdTimerText");
+    const badge = $("holdTimerBadge");
+    if (!el || !badge) return;
+    const remSec = Math.max(0, Math.floor((holdDeadlineMs - Date.now()) / 1000));
+    const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
+    const ss = String(remSec % 60).padStart(2, "0");
+    el.textContent = `${mm}:${ss}`;
+    badge.classList.toggle("hold-timer-urgent", remSec <= 120);
+    if (remSec === 0) {
+      stopHoldTimer();
+      toast("Session hold window elapsed. Refreshing seat availability…", "warning");
+      if (state.selectedSchedule) openBookingModal(state.selectedSchedule.id);
+    }
+  };
+  tick();
+  holdTimerInterval = setInterval(tick, 1000);
+}
+
 async function openBookingModal(scheduleId) {
+  startHoldTimer(15);
   const modal = $("bookingModal");
   state.selectedSeatIds.clear();
   state.selectedTicketQty.clear();
@@ -554,6 +587,7 @@ $("bookingModal").addEventListener("click", e => {
 });
 
 function closeModal() {
+  stopHoldTimer();
   stopPolling();
   const modal = $("bookingModal");
   modal.classList.remove("modal-open");
