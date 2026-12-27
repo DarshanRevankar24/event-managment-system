@@ -638,12 +638,27 @@ function resolveLayoutMode() {
   return (state.selectedVenue && state.selectedVenue.venue_type) || "theater";
 }
 
-function renderSeatButton(seat) {
+function getStadiumStandNames(venueId) {
+  const key = `gather_stand_names_${venueId || "default"}`;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    if (saved && saved.top && saved.right && saved.bottom && saved.left) return saved;
+  } catch {}
+  return { top: "North Pavilion", right: "East Stand", bottom: "South Stand", left: "West Stand" };
+}
+
+function saveStadiumStandNames(venueId, names) {
+  const key = `gather_stand_names_${venueId || "default"}`;
+  try { localStorage.setItem(key, JSON.stringify(names)); } catch {}
+}
+
+function renderSeatButton(seat, extraClass = "", extraStyle = "") {
   const cls   = seatColorClass(seat);
   const avail = seat.status === "AVAILABLE";
   const sel   = state.selectedSeatIds.has(seat.id);
   return `<button
-    class="seat ${cls}"
+    class="seat ${cls} ${extraClass}"
+    ${extraStyle ? `style="${extraStyle}"` : ""}
     type="button"
     data-seat-id="${seat.id}"
     data-seat-num="${esc(seat.seat_number)}"
@@ -695,51 +710,85 @@ function renderSeatMap() {
   }
 
   if (layoutMode === "stadium") {
-    // Flatten rows and distribute around the 4 stands surrounding the center pitch
-    const allRows = [];
-    for (const [secName, rows] of sections) {
-      for (const [rowLabel, rowSeats] of rows) {
-        allRows.push({ secName, rowLabel, rowSeats });
-      }
-    }
-    const stands = [[], [], [], []]; // North, East, South, West
-    allRows.forEach((r, idx) => stands[idx % 4].push(r));
-    const standMeta = [
-      { cls: "stadium-stand-north", title: "North Stand" },
-      { cls: "stadium-stand-east",  title: "East Pavilion" },
-      { cls: "stadium-stand-south", title: "South Stand" },
-      { cls: "stadium-stand-west",  title: "West Pavilion" },
-    ];
+    const venueId = state.selectedVenue ? state.selectedVenue.id : "default";
+    const names = getStadiumStandNames(venueId);
 
-    let stadiumHtml = `<div class="stadium-bowl">`;
-    standMeta.forEach((meta, sIdx) => {
-      const rowsInStand = stands[sIdx];
-      stadiumHtml += `<div class="stadium-stand ${meta.cls}">
-        <div class="stadium-stand-label">${meta.title}</div>`;
-      if (!rowsInStand.length) {
-        stadiumHtml += `<span class="text-xs text-muted">Open</span>`;
-      } else {
-        rowsInStand.forEach((r, rIdx) => {
-          stadiumHtml += `<div class="seat-row" style="animation-delay:${rIdx * 40}ms">
-            <span class="row-label">${esc(r.rowLabel)}</span>
-            ${r.rowSeats.map(renderSeatButton).join("")}
-          </div>`;
-        });
-      }
-      stadiumHtml += `</div>`;
+    // Arrange all seats in concentric 360-degree oval rings around the central pitch
+    const allSeats = [...state.seats].sort((a, b) => a.id - b.id);
+    const ringCapacities = [18, 26, 34, 42];
+    const rings = [];
+    let cursor = 0;
+    let ringIdx = 0;
+    while (cursor < allSeats.length) {
+      const cap = ringCapacities[ringIdx] || 48;
+      rings.push(allSeats.slice(cursor, cursor + cap));
+      cursor += cap;
+      ringIdx++;
+    }
+
+    const cx = 330;
+    const cy = 260;
+    let ringsHtml = "";
+    let seatsHtml = "";
+
+    rings.forEach((ringSeats, rIdx) => {
+      const rx = 152 + rIdx * 48;
+      const ry = 108 + rIdx * 36;
+      ringsHtml += `<div class="stadium-oval-ring" style="width:${rx * 2}px;height:${ry * 2}px;"></div>`;
+      const n = ringSeats.length;
+      ringSeats.forEach((seat, idx) => {
+        const theta = (2 * Math.PI * idx) / n - Math.PI / 2;
+        const x = cx + rx * Math.cos(theta);
+        const y = cy + ry * Math.sin(theta);
+        const angleDeg = (theta * 180) / Math.PI + 90;
+        const style = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;transform:translate(-50%,-50%) rotate(${angleDeg.toFixed(1)}deg);`;
+        seatsHtml += renderSeatButton(seat, "stadium-oval-seat", style);
+      });
     });
 
-    stadiumHtml += `
-      <div class="stadium-pitch" title="Center Pitch">
-        <div class="stadium-pitch-strip">
-          <div class="stadium-pitch-crease"></div>
-          <div class="stadium-pitch-crease"></div>
-        </div>
-        <span class="stadium-pitch-label">CENTER PITCH</span>
+    const renameBar = `
+      <div class="stadium-rename-bar" id="stadiumRenameBar">
+        <span class="text-xs fw-bold text-muted">Stand Names:</span>
+        <input class="stadium-rename-input" data-stand-pos="top" value="${esc(names.top)}" placeholder="North Stand">
+        <input class="stadium-rename-input" data-stand-pos="right" value="${esc(names.right)}" placeholder="East Stand">
+        <input class="stadium-rename-input" data-stand-pos="bottom" value="${esc(names.bottom)}" placeholder="South Stand">
+        <input class="stadium-rename-input" data-stand-pos="left" value="${esc(names.left)}" placeholder="West Stand">
       </div>
-    </div>`;
+    `;
 
-    container.innerHTML = stadiumHtml;
+    container.innerHTML = `
+      ${renameBar}
+      <div class="stadium-oval-canvas">
+        ${ringsHtml}
+        <span class="stadium-oval-stand-tag stadium-stand-tag-top" id="standTagTop">${esc(names.top)}</span>
+        <span class="stadium-oval-stand-tag stadium-stand-tag-right" id="standTagRight">${esc(names.right)}</span>
+        <span class="stadium-oval-stand-tag stadium-stand-tag-bottom" id="standTagBottom">${esc(names.bottom)}</span>
+        <span class="stadium-oval-stand-tag stadium-stand-tag-left" id="standTagLeft">${esc(names.left)}</span>
+        ${seatsHtml}
+        <div class="stadium-pitch" title="Center Pitch">
+          <div class="stadium-pitch-strip">
+            <div class="stadium-pitch-crease"></div>
+            <div class="stadium-pitch-crease"></div>
+          </div>
+          <span class="stadium-pitch-label">CENTER PITCH</span>
+        </div>
+      </div>
+    `;
+
+    const bar = $("stadiumRenameBar");
+    if (bar) {
+      bar.addEventListener("input", e => {
+        const inp = e.target.closest("[data-stand-pos]");
+        if (!inp) return;
+        const pos = inp.dataset.standPos;
+        const updated = getStadiumStandNames(venueId);
+        updated[pos] = inp.value.trim() || pos.toUpperCase();
+        saveStadiumStandNames(venueId, updated);
+        const tagId = { top: "standTagTop", right: "standTagRight", bottom: "standTagBottom", left: "standTagLeft" }[pos];
+        if ($(tagId)) $(tagId).textContent = updated[pos];
+      });
+    }
+
     applyZoom();
     return;
   }
