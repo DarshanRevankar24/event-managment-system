@@ -558,15 +558,22 @@
               </button>
               <button class="btn btn-ghost btn-sm" id="resetViewBtn" title="Reset view">Reset</button>
               <button class="btn btn-outline btn-sm" id="autoPickSeatsBtn" type="button" title="Find 2 adjacent available seats">Auto-pick 2 seats</button>
+              <select id="seatLayoutMode" class="form-select" style="width:auto;padding:5px 28px 5px 10px;font-size:12px;margin-left:auto" title="Switch venue layout view">
+                <option value="auto">Auto Layout</option>
+                <option value="stadium">🏟️ Stadium (Pitch Center)</option>
+                <option value="concert_hall">🎤 Concert Stage</option>
+                <option value="theater">🎬 Cinema Screen</option>
+                <option value="conference">🎙️ Conference Podium</option>
+              </select>
             </div>
 
             <div class="theatre-viewport" id="theatreViewport">
               <div class="theatre-inner" id="theatreInner">
-                <!-- SCREEN -->
-                <div class="theatre-screen">
-                  <div class="screen-label">SCREEN</div>
+                <!-- SCREEN / STAGE (dynamically styled by layout) -->
+                <div class="theatre-screen" id="theatreScreen">
+                  <div class="screen-label" id="theatreScreenLabel">SCREEN</div>
                 </div>
-                <!-- Seat rows injected by JS -->
+                <!-- Seat rows / stadium bowl injected by JS -->
                 <div id="seatMapContainer" class="seat-map-container"></div>
               </div>
             </div>

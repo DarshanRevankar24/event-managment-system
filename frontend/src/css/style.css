@@ -2887,3 +2887,158 @@ h1 {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* ── Adaptive Venue Seat Layouts & Animations ── */
+@keyframes seatPop {
+  0%   { transform: scale(0.85); }
+  55%  { transform: scale(1.18); }
+  100% { transform: scale(1.06); }
+}
+
+@keyframes rowFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pitchGlow {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.16), 0 12px 32px rgba(16, 185, 129, 0.22); }
+  50%      { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.28), 0 16px 40px rgba(16, 185, 129, 0.34); }
+}
+
+@keyframes stagePulse {
+  0%, 100% { opacity: 0.75; transform: scaleX(0.98); }
+  50%      { opacity: 1;    transform: scaleX(1.02); }
+}
+
+.seat-row {
+  animation: rowFadeIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.seat.seat-selected {
+  animation: seatPop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+/* Stadium Bowl: Seats all around a center Cricket / Sports Pitch */
+.stadium-bowl {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) minmax(200px, 240px) minmax(110px, auto);
+  grid-template-rows: auto auto auto;
+  gap: 14px;
+  align-items: center;
+  justify-items: center;
+  padding: 12px;
+}
+
+.stadium-stand {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.stadium-stand-north { grid-column: 1 / 4; grid-row: 1; width: 100%; }
+.stadium-stand-west  { grid-column: 1; grid-row: 2; }
+.stadium-stand-east  { grid-column: 3; grid-row: 2; }
+.stadium-stand-south { grid-column: 1 / 4; grid-row: 3; width: 100%; }
+
+.stadium-stand-west .seat-row,
+.stadium-stand-east .seat-row {
+  flex-wrap: wrap;
+  max-width: 155px;
+}
+
+.stadium-stand-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.stadium-pitch {
+  grid-column: 2;
+  grid-row: 2;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, #16a34a 0%, #15803d 65%, #166534 100%);
+  border: 3px dashed rgba(255, 255, 255, 0.55);
+  display: grid;
+  place-items: center;
+  position: relative;
+  animation: pitchGlow 3.2s ease-in-out infinite;
+}
+
+.stadium-pitch-strip {
+  width: 34px;
+  height: 92px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #e5c99b 0%, #d4b079 100%);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px 4px;
+}
+
+.stadium-pitch-crease {
+  height: 2px;
+  background: rgba(255, 255, 255, 0.9);
+  width: 100%;
+}
+
+.stadium-pitch-label {
+  position: absolute;
+  bottom: 16px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.9);
+  text-transform: uppercase;
+}
+
+/* Concert Stage + Thrust Runway */
+.theatre-screen.layout-concert_hall,
+.theatre-screen.layout-outdoor {
+  background: linear-gradient(90deg, #7c3aed, #ec4899, #8b5cf6);
+  box-shadow: 0 8px 28px rgba(236, 72, 153, 0.38);
+  height: 42px;
+  border-radius: 12px 12px 4px 4px;
+  animation: stagePulse 2.8s ease-in-out infinite;
+}
+
+.concert-runway {
+  width: 56px;
+  height: 36px;
+  margin: -20px auto 18px;
+  background: linear-gradient(180deg, rgba(236, 72, 153, 0.85), rgba(139, 92, 246, 0.55));
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 10px 24px rgba(236, 72, 153, 0.28);
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.1em;
+}
+
+/* Cinema Curved Screen */
+.theatre-screen.layout-theater {
+  border-radius: 50% / 16px;
+  height: 34px;
+  background: linear-gradient(180deg, #c7d2fe 0%, #6366f1 100%);
+}
+
+/* Conference Podium */
+.theatre-screen.layout-conference {
+  width: 44%;
+  max-width: 260px;
+  background: linear-gradient(135deg, #0ea5e9, #4f46e5);
+  border-radius: 10px;
+}

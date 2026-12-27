@@ -631,9 +631,62 @@ function seatColorClass(seat) {
   }
 }
 
+function resolveLayoutMode() {
+  const sel = $("seatLayoutMode");
+  const chosen = sel ? sel.value : "auto";
+  if (chosen && chosen !== "auto") return chosen;
+  return (state.selectedVenue && state.selectedVenue.venue_type) || "theater";
+}
+
+function renderSeatButton(seat) {
+  const cls   = seatColorClass(seat);
+  const avail = seat.status === "AVAILABLE";
+  const sel   = state.selectedSeatIds.has(seat.id);
+  return `<button
+    class="seat ${cls}"
+    type="button"
+    data-seat-id="${seat.id}"
+    data-seat-num="${esc(seat.seat_number)}"
+    data-seat-price="${Number(seat.price).toFixed(0)}"
+    ${avail || sel ? "" : "disabled"}
+    aria-pressed="${sel}"
+    aria-label="Seat ${esc(seat.seat_number)}, ${avail ? fmt(seat.price) : seat.status.toLowerCase()}"
+  ><span class="seat-num">${esc(seat.seat_number)}</span></button>`;
+}
+
 function renderSeatMap() {
   const container = $("seatMapContainer");
   const sections  = groupSeatsBySection(state.seats);
+  const layoutMode = resolveLayoutMode();
+  const screenEl = $("theatreScreen");
+  const screenLabel = $("theatreScreenLabel");
+
+  // Remove any previous concert runway
+  const oldRunway = document.querySelector(".concert-runway");
+  if (oldRunway) oldRunway.remove();
+
+  if (screenEl && screenLabel) {
+    screenEl.className = `theatre-screen layout-${layoutMode}`;
+    if (layoutMode === "stadium") {
+      screenEl.hidden = true;
+    } else {
+      screenEl.hidden = false;
+      const labels = {
+        concert_hall: "LIVE CONCERT STAGE",
+        outdoor: "FESTIVAL MAIN STAGE",
+        conference: "KEYNOTE PODIUM",
+        theater: "IMAX / CINEMA SCREEN",
+        other: "MAIN STAGE",
+      };
+      screenLabel.textContent = labels[layoutMode] || "SCREEN";
+      if (layoutMode === "concert_hall" || layoutMode === "outdoor") {
+        const runway = document.createElement("div");
+        runway.className = "concert-runway";
+        runway.textContent = "RAMP";
+        screenEl.insertAdjacentElement("afterend", runway);
+      }
+    }
+  }
 
   if (sections.size === 0 && state.tickets.length > 0) {
     container.innerHTML = `<p class="text-muted text-sm" style="padding:1rem">
@@ -641,35 +694,79 @@ function renderSeatMap() {
     return;
   }
 
+  if (layoutMode === "stadium") {
+    // Flatten rows and distribute around the 4 stands surrounding the center pitch
+    const allRows = [];
+    for (const [secName, rows] of sections) {
+      for (const [rowLabel, rowSeats] of rows) {
+        allRows.push({ secName, rowLabel, rowSeats });
+      }
+    }
+    const stands = [[], [], [], []]; // North, East, South, West
+    allRows.forEach((r, idx) => stands[idx % 4].push(r));
+    const standMeta = [
+      { cls: "stadium-stand-north", title: "North Stand" },
+      { cls: "stadium-stand-east",  title: "East Pavilion" },
+      { cls: "stadium-stand-south", title: "South Stand" },
+      { cls: "stadium-stand-west",  title: "West Pavilion" },
+    ];
+
+    let stadiumHtml = `<div class="stadium-bowl">`;
+    standMeta.forEach((meta, sIdx) => {
+      const rowsInStand = stands[sIdx];
+      stadiumHtml += `<div class="stadium-stand ${meta.cls}">
+        <div class="stadium-stand-label">${meta.title}</div>`;
+      if (!rowsInStand.length) {
+        stadiumHtml += `<span class="text-xs text-muted">Open</span>`;
+      } else {
+        rowsInStand.forEach((r, rIdx) => {
+          stadiumHtml += `<div class="seat-row" style="animation-delay:${rIdx * 40}ms">
+            <span class="row-label">${esc(r.rowLabel)}</span>
+            ${r.rowSeats.map(renderSeatButton).join("")}
+          </div>`;
+        });
+      }
+      stadiumHtml += `</div>`;
+    });
+
+    stadiumHtml += `
+      <div class="stadium-pitch" title="Center Pitch">
+        <div class="stadium-pitch-strip">
+          <div class="stadium-pitch-crease"></div>
+          <div class="stadium-pitch-crease"></div>
+        </div>
+        <span class="stadium-pitch-label">CENTER PITCH</span>
+      </div>
+    </div>`;
+
+    container.innerHTML = stadiumHtml;
+    applyZoom();
+    return;
+  }
+
   let html = "";
+  let rowIdx = 0;
   for (const [secName, rows] of sections) {
     html += `<div class="seat-section">
       <div class="seat-section-label">${esc(secName)}</div>`;
     for (const [rowLabel, rowSeats] of rows) {
-      html += `<div class="seat-row">
+      html += `<div class="seat-row" style="animation-delay:${Math.min(rowIdx * 35, 350)}ms">
         <span class="row-label">${esc(rowLabel)}</span>`;
-      for (const seat of rowSeats) {
-        const cls    = seatColorClass(seat);
-        const avail  = seat.status === "AVAILABLE";
-        const sel    = state.selectedSeatIds.has(seat.id);
-        html += `<button
-          class="seat ${cls}"
-          type="button"
-          data-seat-id="${seat.id}"
-          data-seat-num="${esc(seat.seat_number)}"
-          data-seat-price="${Number(seat.price).toFixed(0)}"
-          ${avail || sel ? "" : "disabled"}
-          aria-pressed="${sel}"
-          aria-label="Seat ${esc(seat.seat_number)}, ${avail ? fmt(seat.price) : seat.status.toLowerCase()}"
-        ><span class="seat-num">${esc(seat.seat_number)}</span></button>`;
-      }
+      html += rowSeats.map(renderSeatButton).join("");
       html += `</div>`;
+      rowIdx++;
     }
     html += `</div>`;
   }
 
   container.innerHTML = html;
   applyZoom();
+}
+
+if ($("seatLayoutMode")) {
+  $("seatLayoutMode").addEventListener("change", () => {
+    renderSeatMap();
+  });
 }
 
 function applyZoom() {
@@ -756,12 +853,12 @@ if ($("autoPickSeatsBtn")) {
     try {
       const data = await api(`/api/schedules/${state.selectedSchedule.id}/best-seats?count=2`);
       state.selectedSeatIds.clear();
-      document.querySelectorAll(".seat-btn.seat-selected").forEach(el => {
+      document.querySelectorAll(".seat.seat-selected").forEach(el => {
         el.classList.remove("seat-selected");
         el.classList.add("seat-available");
       });
       for (const s of data.seats) {
-        const btn = document.querySelector(`.seat-btn[data-seat-id="${s.id}"]`);
+        const btn = document.querySelector(`.seat[data-seat-id="${s.id}"]`);
         if (btn && !btn.disabled) {
           btn.classList.remove("seat-available");
           btn.classList.add("seat-selected");
