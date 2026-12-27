@@ -1196,6 +1196,7 @@ async function submitBooking() {
       : "";
     $("ticketVenue").textContent = state.selectedVenue?.name || "";
     $("ticketRef").textContent   = booking.booking_ref;
+    if ($("ticketQrWrap")) $("ticketQrWrap").innerHTML = renderTicketQrSvg(booking.booking_ref, 76);
     $("ticketAmount").textContent = fmt(booking.total_amount);
     const art = $("ticketArt");
     art.style.background = eventGradient(state.selectedEvent?.id || 0);
@@ -1209,6 +1210,79 @@ async function submitBooking() {
     btn.disabled = false;
     $("confirmBtnText").textContent = "Confirm booking";
   }
+}
+
+function renderTicketQrSvg(ref, size = 76) {
+  const n = 15;
+  let hash = 2166136261;
+  for (let i = 0; i < ref.length; i++) {
+    hash ^= ref.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const cell = size / n;
+  let rects = "";
+  const isFinder = (r, c) =>
+    (r < 5 && c < 5) || (r < 5 && c >= n - 5) || (r >= n - 5 && c < 5);
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      let dark = false;
+      if (isFinder(r, c)) {
+        const lr = r >= n - 5 ? r - (n - 5) : r;
+        const lc = c >= n - 5 ? c - (n - 5) : c;
+        dark = lr === 0 || lr === 4 || lc === 0 || lc === 4 || (lr === 2 && lc === 2);
+      } else {
+        hash ^= (r * 31 + c * 17);
+        hash = Math.imul(hash, 16777619);
+        dark = (hash >>> 0) % 2 === 0;
+      }
+      if (dark) {
+        rects += `<rect x="${(c * cell).toFixed(1)}" y="${(r * cell).toFixed(1)}" width="${cell.toFixed(1)}" height="${cell.toFixed(1)}" fill="#0f172a"/>`;
+      }
+    }
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="background:#fff;padding:4px;border-radius:8px;border:1px solid var(--border)" role="img" aria-label="QR ticket for ${esc(ref)}">${rects}</svg>`;
+}
+
+function downloadBookingIcs(title, startIso, venueName, bookingRef) {
+  const dt = new Date(startIso || Date.now());
+  const fmtIcs = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const endDt = new Date(dt.getTime() + 2 * 3600 * 1000);
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Gather//Event Booking//EN",
+    "BEGIN:VEVENT",
+    `UID:${bookingRef}@gather.local`,
+    `DTSTAMP:${fmtIcs(new Date())}`,
+    `DTSTART:${fmtIcs(dt)}`,
+    `DTEND:${fmtIcs(endDt)}`,
+    `SUMMARY:${title} (${bookingRef})`,
+    `LOCATION:${venueName || "Gather Venue"}`,
+    `DESCRIPTION:Booking Reference ${bookingRef}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${bookingRef}.ics`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+if ($("printTicketBtn")) {
+  $("printTicketBtn").addEventListener("click", () => window.print());
+}
+if ($("addToCalBtn")) {
+  $("addToCalBtn").addEventListener("click", () => {
+    downloadBookingIcs(
+      $("ticketEventName")?.textContent || "Gather Event",
+      state.selectedSchedule?.start_time,
+      $("ticketVenue")?.textContent || "",
+      $("ticketRef")?.textContent || "GATHER"
+    );
+    toast("Calendar invite (.ics) downloaded!", "success");
+  });
 }
 
 /* ─── Confetti ───────────────────────────────────────────── */

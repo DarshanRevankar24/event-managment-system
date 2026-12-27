@@ -661,12 +661,17 @@
             <div class="ticket-right">
               <p class="ticket-label">Booking Ref</p>
               <p class="ticket-ref" id="ticketRef"></p>
+              <div id="ticketQrWrap" style="margin:8px auto 4px;display:grid;place-items:center"></div>
               <p class="ticket-label mt-1">Total paid</p>
               <p class="ticket-amount" id="ticketAmount"></p>
             </div>
           </div>
 
-          <button class="btn btn-primary mt-3" id="doneBtn">Done</button>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:16px">
+            <button class="btn btn-outline btn-sm" id="printTicketBtn" type="button">🖨️ Print E-Ticket</button>
+            <button class="btn btn-ghost btn-sm" id="addToCalBtn" type="button">📅 Add to Calendar (.ics)</button>
+            <button class="btn btn-primary btn-sm" id="doneBtn" type="button">Done</button>
+          </div>
         </div>
       </div>
 
