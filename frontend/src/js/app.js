@@ -513,6 +513,43 @@ function closeSheet() {
 /* ─── Booking Modal ──────────────────────────────────────── */
 let holdTimerInterval = null;
 let holdDeadlineMs = 0;
+let seatSyncInterval = null;
+
+function stopSeatSync() {
+  if (seatSyncInterval) {
+    clearInterval(seatSyncInterval);
+    seatSyncInterval = null;
+  }
+}
+
+function startSeatSync(scheduleId) {
+  stopSeatSync();
+  seatSyncInterval = setInterval(async () => {
+    const modal = $("bookingModal");
+    const step1 = $("stepSeats");
+    if (!modal || modal.hidden || !step1 || step1.classList.contains("hidden")) return;
+    try {
+      const freshSeats = await api(`/api/schedules/${scheduleId}/seats`);
+      state.seats = freshSeats;
+      state.seatById = new Map(freshSeats.map(s => [s.id, s]));
+      let dropped = [];
+      for (const id of [...state.selectedSeatIds]) {
+        const s = state.seatById.get(id);
+        if (!s || s.status !== "AVAILABLE") {
+          state.selectedSeatIds.delete(id);
+          if (s) dropped.push(s.seat_number);
+        }
+      }
+      renderSeatMap();
+      if (dropped.length) {
+        updateOrderSummary();
+        toast(`Seat(s) ${dropped.join(", ")} were just taken by another user.`, "warning");
+      }
+    } catch {
+      // ignore transient poll errors
+    }
+  }, 10000);
+}
 
 function stopHoldTimer() {
   if (holdTimerInterval) {
@@ -545,6 +582,7 @@ function startHoldTimer(minutes = 15) {
 
 async function openBookingModal(scheduleId) {
   startHoldTimer(15);
+  startSeatSync(scheduleId);
   const modal = $("bookingModal");
   state.selectedSeatIds.clear();
   state.selectedTicketQty.clear();
@@ -588,6 +626,7 @@ $("bookingModal").addEventListener("click", e => {
 
 function closeModal() {
   stopHoldTimer();
+  stopSeatSync();
   stopPolling();
   const modal = $("bookingModal");
   modal.classList.remove("modal-open");
