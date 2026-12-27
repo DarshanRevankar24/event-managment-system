@@ -3105,6 +3105,35 @@ h1 {
   background: rgba(239, 68, 68, 0.14);
   color: #dc2626;
 }
+
+/* Event Wishlist Heart */
+.event-fav-btn {
+  position: absolute;
+  bottom: 10px;
+  right: 12px;
+  z-index: 3;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 15px;
+  display: grid;
+  place-items: center;
+  transition: transform 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.event-fav-btn:hover {
+  transform: scale(1.12);
+}
+
+.event-fav-btn.is-saved {
+  background: #fff;
+  color: #ef4444;
+  border-color: #fff;
+}
 .theatre-screen.layout-conference {
   width: 44%;
   max-width: 260px;

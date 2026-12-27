@@ -223,16 +223,41 @@ function formatEventDateTime(iso) {
   return `${d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} · ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
+let activeQuickFilter = "all";
+
+function getSavedEventIds() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem("gather_saved_events") || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function toggleSavedEvent(eventId) {
+  const saved = getSavedEventIds();
+  if (saved.has(eventId)) {
+    saved.delete(eventId);
+    toast("Removed from Saved Events.", "info");
+  } else {
+    saved.add(eventId);
+    toast("Saved to Wishlist ❤️", "success");
+  }
+  try { localStorage.setItem("gather_saved_events", JSON.stringify([...saved])); } catch {}
+  renderEventsList();
+}
+
 function buildEventCard(ev, closed) {
   const badgeClass = closed ? "event-art-badge-closed" : "event-art-badge-open";
   const badgeLabel = closed ? "Event Closed" : "Available";
   const demandHtml = !closed && ev.demand_badge ? `<span class="event-art-demand">${esc(ev.demand_badge)}</span>` : "";
+  const saved = getSavedEventIds().has(ev.id);
   const dateLine = formatEventDateTime(ev.next_start_time);
   return `
       <article class="event-card ${closed ? "event-card-closed" : ""}" data-event-id="${ev.id}">
         <div class="event-art" style="background:${eventGradient(ev.id)}">
           <span class="event-art-badge ${badgeClass}">${badgeLabel}</span>
           ${demandHtml}
+          <button type="button" class="event-fav-btn ${saved ? "is-saved" : ""}" data-fav-id="${ev.id}" aria-label="Save event">${saved ? "♥" : "♡"}</button>
           <span class="event-art-letter">${esc(ev.title[0].toUpperCase())}</span>
         </div>
         <div class="event-card-body">
@@ -261,7 +286,14 @@ function renderEventsList() {
 
   const available = [];
   const closed = [];
+  const savedIds = getSavedEventIds();
+  const weekCutoff = Date.now() + 7 * 24 * 3600 * 1000;
+
   for (const ev of events) {
+    if (activeQuickFilter === "saved" && !savedIds.has(ev.id)) continue;
+    if (activeQuickFilter === "week") {
+      if (!ev.next_start_time || new Date(ev.next_start_time).getTime() > weekCutoff) continue;
+    }
     if (isEventClosedRealtime(ev)) {
       closed.push(ev);
     } else {
@@ -358,15 +390,37 @@ async function loadEvents() {
   }
 }
 
-/* click on event card → open detail sheet */
+/* click on event card or fav button */
 $("eventsGrid").addEventListener("click", e => {
+  const fav = e.target.closest("[data-fav-id]");
+  if (fav) {
+    e.stopPropagation();
+    toggleSavedEvent(Number(fav.dataset.favId));
+    return;
+  }
   const btn = e.target.closest("[data-event-id]");
   if (btn) openEventSheet(Number(btn.dataset.eventId));
 });
 if ($("closedEventsGrid")) {
   $("closedEventsGrid").addEventListener("click", e => {
+    const fav = e.target.closest("[data-fav-id]");
+    if (fav) {
+      e.stopPropagation();
+      toggleSavedEvent(Number(fav.dataset.favId));
+      return;
+    }
     const btn = e.target.closest("[data-event-id]");
     if (btn) openEventSheet(Number(btn.dataset.eventId));
+  });
+}
+if ($("quickFilterPills")) {
+  $("quickFilterPills").addEventListener("click", e => {
+    const pill = e.target.closest("[data-qfilter]");
+    if (!pill) return;
+    activeQuickFilter = pill.dataset.qfilter;
+    $("quickFilterPills").querySelectorAll(".pill").forEach(p => p.classList.remove("pill-active"));
+    pill.classList.add("pill-active");
+    renderEventsList();
   });
 }
 $("refreshEvents").addEventListener("click", loadEvents);
