@@ -957,10 +957,18 @@ function renderSeatMap() {
   }
 
   let html = "";
+  let jumpPills = [];
   let rowIdx = 0;
+  let secIdx = 0;
   for (const [secName, rows] of sections) {
-    html += `<div class="seat-section">
-      <div class="seat-section-label">${esc(secName)}</div>`;
+    let secAvail = 0;
+    for (const [, rowSeats] of rows) {
+      secAvail += rowSeats.filter(s => s.status === "AVAILABLE").length;
+    }
+    const secDomId = `seatSec_${secIdx}`;
+    jumpPills.push(`<button type="button" class="pill" data-jump-sec="${secDomId}" style="padding:3px 9px;font-size:11px">${esc(secName)} (${secAvail} left)</button>`);
+    html += `<div class="seat-section" id="${secDomId}">
+      <div class="seat-section-label">${esc(secName)} · <span style="color:var(--green);font-weight:700">${secAvail} left</span></div>`;
     for (const [rowLabel, rowSeats] of rows) {
       html += `<div class="seat-row" style="animation-delay:${Math.min(rowIdx * 35, 350)}ms">
         <span class="row-label">${esc(rowLabel)}</span>`;
@@ -976,9 +984,23 @@ function renderSeatMap() {
       rowIdx++;
     }
     html += `</div>`;
+    secIdx++;
   }
 
-  container.innerHTML = html;
+  const jumpHtml = jumpPills.length > 1
+    ? `<div class="seat-filter-bar" id="seatJumpBar" style="margin-bottom:12px"><span class="text-xs text-muted fw-bold">Jump to:</span>${jumpPills.join("")}</div>`
+    : "";
+
+  container.innerHTML = jumpHtml + html;
+  const jumpBar = $("seatJumpBar");
+  if (jumpBar) {
+    jumpBar.addEventListener("click", e => {
+      const btn = e.target.closest("[data-jump-sec]");
+      if (!btn) return;
+      const target = $(btn.dataset.jumpSec);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
   applyZoom();
 }
 
