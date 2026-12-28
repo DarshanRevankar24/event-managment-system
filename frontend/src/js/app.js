@@ -1398,31 +1398,18 @@ function renderTicketQrSvg(ref, size = 76) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="background:#fff;padding:4px;border-radius:8px;border:1px solid var(--border)" role="img" aria-label="QR ticket for ${esc(ref)}">${rects}</svg>`;
 }
 
-function downloadBookingIcs(title, startIso, venueName, bookingRef) {
+function openGoogleCalendar(title, startIso, venueName, bookingRef) {
   const dt = new Date(startIso || Date.now());
-  const fmtIcs = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const fmtG = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   const endDt = new Date(dt.getTime() + 2 * 3600 * 1000);
-  const ics = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Gather//Event Booking//EN",
-    "BEGIN:VEVENT",
-    `UID:${bookingRef}@gather.local`,
-    `DTSTAMP:${fmtIcs(new Date())}`,
-    `DTSTART:${fmtIcs(dt)}`,
-    `DTEND:${fmtIcs(endDt)}`,
-    `SUMMARY:${title} (${bookingRef})`,
-    `LOCATION:${venueName || "Gather Venue"}`,
-    `DESCRIPTION:Booking Reference ${bookingRef}`,
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ].join("\r\n");
-  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `${bookingRef}.ics`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `${title} (${bookingRef})`,
+    dates: `${fmtG(dt)}/${fmtG(endDt)}`,
+    location: venueName || "Gather Venue",
+    details: `Confirmed Gather E-Ticket · Booking Ref: ${bookingRef}`,
+  });
+  window.open(`https://calendar.google.com/calendar/render?${params.toString()}`, "_blank", "noopener");
 }
 
 function printSingleETicket({ ref, eventTitle, eventDate, venueName, totalAmount, itemsSummary }) {
@@ -1571,15 +1558,33 @@ if ($("printTicketBtn")) {
     });
   });
 }
-if ($("addToCalBtn")) {
-  $("addToCalBtn").addEventListener("click", () => {
-    downloadBookingIcs(
+if ($("googleCalBtn")) {
+  $("googleCalBtn").addEventListener("click", () => {
+    openGoogleCalendar(
       $("ticketEventName")?.textContent || "Gather Event",
       state.selectedSchedule?.start_time,
       $("ticketVenue")?.textContent || "",
       $("ticketRef")?.textContent || "GATHER"
     );
-    toast("Calendar invite (.ics) downloaded!", "success");
+  });
+}
+
+if ($("copyTicketBtn")) {
+  $("copyTicketBtn").addEventListener("click", async () => {
+    const summary = [
+      `Gather E-Ticket`,
+      `Event: ${$("ticketEventName")?.textContent || ""}`,
+      `Date: ${$("ticketDate")?.textContent || ""}`,
+      `Venue: ${$("ticketVenue")?.textContent || ""}`,
+      `Booking Ref: ${$("ticketRef")?.textContent || ""}`,
+      `Total: ${$("ticketAmount")?.textContent || ""}`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(summary);
+      toast("Ticket details copied to clipboard!", "success");
+    } catch {
+      toast("Could not copy automatically — use Print E-Ticket.", "info");
+    }
   });
 }
 
