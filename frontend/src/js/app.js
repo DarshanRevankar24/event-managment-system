@@ -964,7 +964,14 @@ function renderSeatMap() {
     for (const [rowLabel, rowSeats] of rows) {
       html += `<div class="seat-row" style="animation-delay:${Math.min(rowIdx * 35, 350)}ms">
         <span class="row-label">${esc(rowLabel)}</span>`;
-      html += rowSeats.map(renderSeatButton).join("");
+      const mid = (rowSeats.length - 1) / 2;
+      html += rowSeats.map((seat, colIdx) => {
+        if (layoutMode === "theater" && rowSeats.length >= 4) {
+          const offset = Math.round(Math.pow((colIdx - mid) / Math.max(mid, 1), 2) * -8);
+          return renderSeatButton(seat, "", `transform:translateY(${offset}px);`);
+        }
+        return renderSeatButton(seat);
+      }).join("");
       html += `</div>`;
       rowIdx++;
     }

@@ -3156,6 +3156,39 @@ h1 {
   opacity: 0.22 !important;
   filter: grayscale(0.6);
 }
+
+/* Mini-chair silhouette for .seat buttons */
+.seat {
+  width: 32px;
+  height: 28px;
+  border-radius: 8px 8px 4px 4px;
+  border: 1.5px solid transparent;
+  font-size: 8.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+  transition: transform var(--transition), box-shadow var(--transition), background var(--transition);
+}
+
+.seat::after {
+  content: '';
+  position: absolute;
+  bottom: -3px;
+  left: 3px;
+  right: 3px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.seat:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.08);
+  z-index: 4;
+}
 .theatre-screen.layout-conference {
   width: 44%;
   max-width: 260px;
