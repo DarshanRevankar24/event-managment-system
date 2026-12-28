@@ -3134,6 +3134,28 @@ h1 {
   color: #ef4444;
   border-color: #fff;
 }
+
+/* Seat Price Filter Bar & Color-Coded Price Tiers */
+.seat-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.seat-tier-vip.seat-available {
+  box-shadow: inset 0 0 0 2px #f59e0b;
+}
+
+.seat-tier-mid.seat-available {
+  box-shadow: inset 0 0 0 2px #8b5cf6;
+}
+
+.seat-dimmed {
+  opacity: 0.22 !important;
+  filter: grayscale(0.6);
+}
 .theatre-screen.layout-conference {
   width: 44%;
   max-width: 260px;

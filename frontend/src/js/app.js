@@ -779,12 +779,47 @@ function saveStadiumStandNames(venueId, names) {
   try { localStorage.setItem(key, JSON.stringify(names)); } catch {}
 }
 
+let activeSeatPriceFilter = null;
+
+function getSeatTierClass(seat) {
+  if (!seat || seat.status !== "AVAILABLE") return "";
+  const prices = [...new Set(state.seats.map(s => Number(s.price)))].sort((a, b) => a - b);
+  if (prices.length <= 1) return "";
+  const p = Number(seat.price);
+  if (p === prices[prices.length - 1]) return "seat-tier-vip";
+  if (prices.length >= 3 && p > prices[0]) return "seat-tier-mid";
+  return "";
+}
+
+function renderSeatPriceFilterBar() {
+  const bar = $("seatPriceFilterBar");
+  if (!bar) return;
+  const prices = [...new Set(state.seats.filter(s => s.status === "AVAILABLE").map(s => Number(s.price)))].sort((a, b) => a - b);
+  if (prices.length <= 1) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+    activeSeatPriceFilter = null;
+    return;
+  }
+  bar.hidden = false;
+  const maxP = prices[prices.length - 1];
+  bar.innerHTML = `<span class="text-xs text-muted fw-bold">Price Tiers:</span>
+    <button type="button" class="pill ${activeSeatPriceFilter === null ? "pill-active" : ""}" data-seat-price-filter="all" style="padding:4px 10px;font-size:11px">All</button>` +
+    prices.map(p => {
+      const tag = p === maxP ? "★ VIP" : "Standard";
+      const active = activeSeatPriceFilter === p ? "pill-active" : "";
+      return `<button type="button" class="pill ${active}" data-seat-price-filter="${p}" style="padding:4px 10px;font-size:11px">${tag} · ${fmt(p)}</button>`;
+    }).join("");
+}
+
 function renderSeatButton(seat, extraClass = "", extraStyle = "") {
   const cls   = seatColorClass(seat);
+  const tierCls = getSeatTierClass(seat);
+  const dimCls = activeSeatPriceFilter !== null && Number(seat.price) !== activeSeatPriceFilter && !state.selectedSeatIds.has(seat.id) ? "seat-dimmed" : "";
   const avail = seat.status === "AVAILABLE";
   const sel   = state.selectedSeatIds.has(seat.id);
   return `<button
-    class="seat ${cls} ${extraClass}"
+    class="seat ${cls} ${tierCls} ${dimCls} ${extraClass}"
     ${extraStyle ? `style="${extraStyle}"` : ""}
     type="button"
     data-seat-id="${seat.id}"
@@ -797,6 +832,7 @@ function renderSeatButton(seat, extraClass = "", extraStyle = "") {
 }
 
 function renderSeatMap() {
+  renderSeatPriceFilterBar();
   const container = $("seatMapContainer");
   const sections  = groupSeatsBySection(state.seats);
   const layoutMode = resolveLayoutMode();
@@ -941,6 +977,15 @@ function renderSeatMap() {
 
 if ($("seatLayoutMode")) {
   $("seatLayoutMode").addEventListener("change", () => {
+    renderSeatMap();
+  });
+}
+if ($("seatPriceFilterBar")) {
+  $("seatPriceFilterBar").addEventListener("click", e => {
+    const btn = e.target.closest("[data-seat-price-filter]");
+    if (!btn) return;
+    const val = btn.dataset.seatPriceFilter;
+    activeSeatPriceFilter = val === "all" ? null : Number(val);
     renderSeatMap();
   });
 }
