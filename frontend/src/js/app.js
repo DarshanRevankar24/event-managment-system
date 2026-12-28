@@ -1107,8 +1107,9 @@ $("resetViewBtn").addEventListener("click", () => {
 if ($("autoPickSeatsBtn")) {
   $("autoPickSeatsBtn").addEventListener("click", async () => {
     if (!state.selectedSchedule) return;
+    const count = Number($("autoPickCount")?.value || 2);
     try {
-      const data = await api(`/api/schedules/${state.selectedSchedule.id}/best-seats?count=2`);
+      const data = await api(`/api/schedules/${state.selectedSchedule.id}/best-seats?count=${count}`);
       state.selectedSeatIds.clear();
       document.querySelectorAll(".seat.seat-selected").forEach(el => {
         el.classList.remove("seat-selected");
