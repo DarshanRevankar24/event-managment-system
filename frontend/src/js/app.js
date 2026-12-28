@@ -1240,29 +1240,55 @@ function updateOrderSummary() {
   for (const id of state.selectedSeatIds) {
     const seat = state.seatById.get(id);
     if (!seat) continue;
-    items.push({ label: `Seat ${seat.seat_number} (${seat.section_name || ""})`, price: Number(seat.price) });
+    items.push({ seatId: seat.id, label: `Seat ${seat.seat_number} (${seat.section_name || ""})`, price: Number(seat.price) });
     total += Number(seat.price);
   }
   for (const [tid, qty] of state.selectedTicketQty) {
     const t = state.tickets.find(x => x.id === tid);
     if (!t || qty === 0) continue;
-    items.push({ label: `${t.name} × ${qty}`, price: Number(t.price) * qty });
+    items.push({ seatId: null, label: `${t.name} × ${qty}`, price: Number(t.price) * qty });
     total += Number(t.price) * qty;
   }
 
   const listEl = $("orderSummaryList");
-  listEl.innerHTML = items.length
-    ? items.map(it => `
+  if (items.length) {
+    listEl.innerHTML = items.map(it => `
         <div class="order-item">
           <span>${esc(it.label)}</span>
-          <span>${fmt(it.price)}</span>
-        </div>`).join("")
-    : `<p class="text-muted text-sm">No seats selected yet.</p>`;
+          <span style="display:inline-flex;align-items:center;gap:6px">
+            <strong>${fmt(it.price)}</strong>
+            ${it.seatId ? `<button type="button" class="remove-box-btn" data-remove-seat-id="${it.seatId}" title="Remove seat" style="padding:1px 5px !important">×</button>` : ""}
+          </span>
+        </div>`).join("") +
+      `<div style="margin-top:8px;text-align:right">
+        <button type="button" class="btn btn-ghost btn-sm" id="clearAllSeatsBtn" style="font-size:11px;padding:4px 10px">Clear all</button>
+      </div>`;
+  } else {
+    listEl.innerHTML = `<p class="text-muted text-sm">No seats selected yet.</p>`;
+  }
 
   $("orderTotalAmount").textContent = fmt(total);
   $("toConfirmBtn").disabled = items.length === 0;
   $("sheetBookNow").disabled = !state.selectedSchedule;
 }
+
+$("orderSummaryList").addEventListener("click", e => {
+  const rem = e.target.closest("[data-remove-seat-id]");
+  if (rem) {
+    const id = Number(rem.dataset.removeSeatId);
+    state.selectedSeatIds.delete(id);
+    renderSeatMap();
+    updateOrderSummary();
+    return;
+  }
+  if (e.target.closest("#clearAllSeatsBtn")) {
+    state.selectedSeatIds.clear();
+    state.selectedTicketQty.clear();
+    document.querySelectorAll("[id^='qtyVal_']").forEach(el => { el.textContent = "0"; });
+    renderSeatMap();
+    updateOrderSummary();
+  }
+});
 
 /* ─── Confirm summary ────────────────────────────────────── */
 function buildConfirmSummary() {
