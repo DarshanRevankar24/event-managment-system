@@ -1425,8 +1425,151 @@ function downloadBookingIcs(title, startIso, venueName, bookingRef) {
   URL.revokeObjectURL(a.href);
 }
 
+function printSingleETicket({ ref, eventTitle, eventDate, venueName, totalAmount, itemsSummary }) {
+  const qrSvg = renderTicketQrSvg(ref || "GATHER", 128);
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>E-Ticket — ${esc(ref)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+    }
+    .ticket-sheet {
+      max-width: 640px;
+      margin: 0 auto;
+      border: 2px solid #e2e8f0;
+      border-radius: 18px;
+      overflow: hidden;
+      page-break-inside: avoid;
+    }
+    .ticket-head {
+      background: linear-gradient(135deg, #5b46f6, #8b5cf6);
+      color: #ffffff;
+      padding: 22px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+    .badge {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.2);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .ticket-body {
+      padding: 26px 28px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 24px;
+      align-items: center;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.25; }
+    .meta { margin: 4px 0; font-size: 13.5px; color: #475569; }
+    .grid-info {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px dashed #cbd5e1;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; }
+    .val { font-size: 15px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+    .mono { font-family: ui-monospace, Consolas, monospace; color: #5b46f6; }
+    .qr-box { text-align: center; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+    .qr-cap { margin-top: 6px; font-size: 10px; font-weight: 700; color: #64748b; letter-spacing: 0.06em; }
+    .ticket-foot {
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      padding: 14px 28px;
+      font-size: 11.5px;
+      color: #64748b;
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <div class="ticket-sheet">
+    <div class="ticket-head">
+      <div class="brand">gather · E-Ticket</div>
+      <div class="badge">Confirmed Pass</div>
+    </div>
+    <div class="ticket-body">
+      <div>
+        <h1>${esc(eventTitle)}</h1>
+        <p class="meta"><strong>Date &amp; Time:</strong> ${esc(eventDate || "See schedule")}</p>
+        <p class="meta"><strong>Venue:</strong> ${esc(venueName || "Gather Venue")}</p>
+        <p class="meta"><strong>Tickets / Seats:</strong> ${esc(itemsSummary || "Valid for 1 booking")}</p>
+        <div class="grid-info">
+          <div>
+            <div class="label">Booking Reference</div>
+            <div class="val mono">${esc(ref)}</div>
+          </div>
+          <div>
+            <div class="label">Total Paid</div>
+            <div class="val">${esc(totalAmount)}</div>
+          </div>
+        </div>
+      </div>
+      <div class="qr-box">
+        ${qrSvg}
+        <div class="qr-cap">SCAN AT GATE</div>
+      </div>
+    </div>
+    <div class="ticket-foot">
+      <span>Present this single-page E-Ticket at the venue entrance.</span>
+      <span>Ref: ${esc(ref)}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+    setTimeout(() => iframe.remove(), 1500);
+  }, 150);
+}
+
 if ($("printTicketBtn")) {
-  $("printTicketBtn").addEventListener("click", () => window.print());
+  $("printTicketBtn").addEventListener("click", () => {
+    const itemsText = [...document.querySelectorAll("#orderSummaryList .order-item span:first-child")]
+      .map(el => el.textContent.trim())
+      .join(", ");
+    printSingleETicket({
+      ref: $("ticketRef")?.textContent || "GATHER",
+      eventTitle: $("ticketEventName")?.textContent || "Gather Event",
+      eventDate: $("ticketDate")?.textContent || "",
+      venueName: $("ticketVenue")?.textContent || "",
+      totalAmount: $("ticketAmount")?.textContent || "",
+      itemsSummary: itemsText || "Confirmed Booking",
+    });
+  });
 }
 if ($("addToCalBtn")) {
   $("addToCalBtn").addEventListener("click", () => {
@@ -1485,6 +1628,7 @@ async function loadBookings() {
         <div class="booking-amount">${fmt(b.total_amount)}</div>
         <div class="booking-actions">
           <span class="status-pill" style="background:${statusColors[b.status]||"var(--muted)"}20;color:${statusColors[b.status]||"var(--muted)"};">${esc(b.status)}</span>
+          ${b.status === "CONFIRMED" ? `<button class="btn btn-outline btn-sm print-booking-btn" data-booking-ref="${esc(b.booking_ref)}" data-booking-amt="${esc(fmt(b.total_amount))}" data-booking-date="${esc(b.items?.[0]?.schedule_start_time ? new Date(b.items[0].schedule_start_time).toLocaleString('en-IN') : new Date(b.created_at).toLocaleString('en-IN'))}" data-booking-items="${esc((b.items||[]).map(it => it.event_seat_id ? 'Assigned Seat #' + it.event_seat_id : 'Ticket × ' + it.quantity).join(', '))}" type="button">🖨️ E-Ticket</button>` : ""}
           ${b.status === "PENDING" ? `<button class="btn btn-ghost btn-sm confirm-pay-btn" data-booking-id="${b.id}">Confirm demo</button>` : ""}
           ${canCancel ? `<button class="btn btn-ghost btn-sm cancel-btn" data-booking-id="${b.id}" style="color:var(--red)">Cancel</button>` : ""}
         </div>
@@ -1494,6 +1638,18 @@ async function loadBookings() {
 }
 
 $("bookingsList").addEventListener("click", async e => {
+  const printBtn = e.target.closest(".print-booking-btn");
+  if (printBtn) {
+    printSingleETicket({
+      ref: printBtn.dataset.bookingRef,
+      eventTitle: "Gather Confirmed Event",
+      eventDate: printBtn.dataset.bookingDate,
+      venueName: "See event details",
+      totalAmount: printBtn.dataset.bookingAmt,
+      itemsSummary: printBtn.dataset.bookingItems || "Confirmed Pass",
+    });
+    return;
+  }
   const pay = e.target.closest(".confirm-pay-btn");
   const cancel = e.target.closest(".cancel-btn");
   if (pay) {
