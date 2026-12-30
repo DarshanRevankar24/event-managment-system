@@ -714,14 +714,9 @@ $("doneBtn").addEventListener("click", () => {
 
 /* ─── Theatre Seat Map ───────────────────────────────────── */
 function parseSeatNumber(seatNum) {
-  // e.g. "AA1" → section prefix "A", row "A", num 1
-  // e.g. "AB3" → prefix "A", row "B", num 3
-  // General format: [row_prefix][row_label][seat_num]
-  const m = seatNum.match(/^([A-Z]{1,2})([A-Z]*)(\d+)$/);
-  if (!m) return { row: seatNum, num: 0 };
-  // m[1] = row_prefix (from VenueSection), m[2] = row letter, m[3] = number
-  const row = m[1] + m[2];
-  return { row, num: parseInt(m[3], 10) };
+  const m = String(seatNum || "").trim().match(/^([A-Za-z\-\s]+?)(\d+)$/);
+  if (!m) return { row: String(seatNum || ""), num: 0 };
+  return { row: m[1].toUpperCase(), num: parseInt(m[2], 10) };
 }
 
 function groupSeatsBySection(seats) {

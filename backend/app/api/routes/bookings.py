@@ -447,6 +447,9 @@ def create_booking(
     ticket_by_id = {}
     if body.ticket_type_quantities:
         ticket_ids = sorted(selection.ticket_type_id for selection in body.ticket_type_quantities)
+        if len(set(ticket_ids)) != len(ticket_ids):
+            db.rollback()
+            raise HTTPException(status_code=400, detail="Duplicate ticket types provided")
         tickets = db.execute(
             select(EventTicketType)
             .join(EventSchedule, EventSchedule.id == EventTicketType.schedule_id)
