@@ -211,25 +211,12 @@ def get_schedule_seat_count(
     }
 
 
-@router.get("/schedules/{schedule_id}/best-seats")
-def get_best_available_seats(
+def find_best_seats_for_schedule(
+    db: Session,
     schedule_id: int,
-    count: int = Query(2, ge=1, le=10),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Find the best contiguous block of `count` available seats in the same row/section."""
-    schedule_exists = (
-        db.query(EventSchedule.id)
-        .join(Event, Event.id == EventSchedule.event_id)
-        .filter(EventSchedule.id == schedule_id, Event.is_active.is_(True))
-        .first()
-    )
-    if schedule_exists is None:
-        raise HTTPException(status_code=404, detail="Schedule not found")
-
-    _expire_pending_bookings(db, schedule_id)
-
+    count: int,
+) -> tuple[bool, list[tuple[EventSeat, Seat, VenueSection]]]:
+    """Find a contiguous block of `count` available seats in the same section & row, or cheapest fallback."""
     rows = (
         db.query(EventSeat, Seat, VenueSection)
         .join(Seat, Seat.id == EventSeat.seat_id)
@@ -238,10 +225,10 @@ def get_best_available_seats(
         .all()
     )
     if not rows:
-        raise HTTPException(status_code=404, detail="No available seats for this schedule")
+        return False, []
 
     def _parse_seat(seat_num: str) -> tuple[str, int]:
-        m = re.match(r"^([A-Za-z]+?)(\d+)$", seat_num.strip())
+        m = re.match(r"^([A-Za-z\-\s]+?)(\d+)$", seat_num.strip())
         if m:
             return m.group(1), int(m.group(2))
         return seat_num, 0
@@ -265,10 +252,35 @@ def get_best_available_seats(
                     best_price = avg_price
                     best_block = [(w[1], w[2], w[3]) for w in window]
 
-    contiguous = best_block is not None
-    if best_block is None:
-        flat.sort(key=lambda x: (x[0], x[1], x[2]))
-        best_block = [(item[3], item[4], item[5]) for item in flat[:count]]
+    if best_block is not None:
+        return True, best_block
+
+    flat.sort(key=lambda x: (x[0], x[1], x[2]))
+    return False, [(item[3], item[4], item[5]) for item in flat[:count]]
+
+
+@router.get("/schedules/{schedule_id}/best-seats")
+def get_best_available_seats(
+    schedule_id: int,
+    count: int = Query(2, ge=1, le=10),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Find the best contiguous block of `count` available seats in the same row/section."""
+    schedule_exists = (
+        db.query(EventSchedule.id)
+        .join(Event, Event.id == EventSchedule.event_id)
+        .filter(EventSchedule.id == schedule_id, Event.is_active.is_(True))
+        .first()
+    )
+    if schedule_exists is None:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+
+    _expire_pending_bookings(db, schedule_id)
+
+    contiguous, best_block = find_best_seats_for_schedule(db, schedule_id, count)
+    if not best_block:
+        raise HTTPException(status_code=404, detail="No available seats for this schedule")
 
     return {
         "contiguous": contiguous,

@@ -11,6 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.routes.auth import get_optional_current_user
+from app.api.routes.bookings import find_best_seats_for_schedule
 import logging
 
 logger = logging.getLogger(__name__)
@@ -305,24 +306,17 @@ def _build_booking_proposal(
         )
         upcoming = [s for s in schedules if _as_utc(s.start_time) > now]
         for sch in upcoming:
-            seat_rows = (
-                db.query(EventSeat, Seat)
-                .join(Seat, Seat.id == EventSeat.seat_id)
-                .filter(EventSeat.schedule_id == sch.id, EventSeat.status == SeatStatus.available)
-                .order_by(EventSeat.price, Seat.seat_number)
-                .all()
-            )
-            if len(seat_rows) >= quantity:
-                chosen = seat_rows[:quantity]
+            _contiguous, chosen = find_best_seats_for_schedule(db, sch.id, quantity)
+            if len(chosen) == quantity:
                 return BookingProposal(
                     event_id=ev_sum.id,
                     event_title=ev_sum.title,
                     schedule_id=sch.id,
                     schedule_start_time=sch.start_time,
-                    event_seat_ids=[es.id for es, _ in chosen],
-                    seat_labels=[seat.seat_number for _, seat in chosen],
+                    event_seat_ids=[es.id for es, _, _ in chosen],
+                    seat_labels=[seat.seat_number for _, seat, _ in chosen],
                     quantity=quantity,
-                    estimated_total=round(sum(float(es.price) for es, _ in chosen), 2),
+                    estimated_total=round(sum(float(es.price) for es, _, _ in chosen), 2),
                 )
             ga_rows = (
                 db.query(EventTicketType)

@@ -1172,3 +1172,40 @@ def test_ai_chat_prioritizes_title_match_over_city_match(api, monkeypatch):
     data = resp.json()
     assert data["booking_proposal"] is not None
     assert data["booking_proposal"]["event_title"] == "Bengaluru FC vs Mumbai City FC"
+
+
+def test_adjacent_seat_finder_skips_gaps_and_picks_contiguous_seats_in_chat(api, monkeypatch):
+    from app.api.routes import chat as chat_route
+    from app.core import config as app_config
+
+    monkeypatch.setattr(app_config.settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(chat_route, "log_chat_interaction", lambda *args, **kwargs: None)
+
+    database = api["session_factory"]()
+    first_es = database.get(EventSeat, api["event_seat_id"])
+    first_seat = database.get(Seat, first_es.seat_id)
+    # Create A2 (BOOKED), A3 (AVAILABLE), A4 (AVAILABLE), A10 (AVAILABLE)
+    s2 = Seat(section_id=first_seat.section_id, seat_number="A2")
+    s3 = Seat(section_id=first_seat.section_id, seat_number="A3")
+    s4 = Seat(section_id=first_seat.section_id, seat_number="A4")
+    s10 = Seat(section_id=first_seat.section_id, seat_number="A10")
+    database.add_all([s2, s3, s4, s10])
+    database.flush()
+    database.add_all([
+        EventSeat(schedule_id=api["schedule_id"], seat_id=s2.id, status=SeatStatus.booked, price=Decimal("499.00")),
+        EventSeat(schedule_id=api["schedule_id"], seat_id=s3.id, status=SeatStatus.available, price=Decimal("499.00")),
+        EventSeat(schedule_id=api["schedule_id"], seat_id=s4.id, status=SeatStatus.available, price=Decimal("499.00")),
+        EventSeat(schedule_id=api["schedule_id"], seat_id=s10.id, status=SeatStatus.available, price=Decimal("499.00")),
+    ])
+    database.commit()
+    database.close()
+
+    headers = {"Authorization": f"Bearer {api['token']}"}
+    best = api["client"].get(f"/api/schedules/{api['schedule_id']}/best-seats", params={"count": 2}, headers=headers)
+    assert best.status_code == 200
+    assert best.json()["contiguous"] is True
+    assert [s["seat_number"] for s in best.json()["seats"]] == ["A3", "A4"]
+
+    chat_resp = api["client"].post("/api/chat", json={"message": "Book 2 seats for Test Concert"}, headers=headers)
+    assert chat_resp.status_code == 200
+    assert chat_resp.json()["booking_proposal"]["seat_labels"] == ["A3", "A4"]
