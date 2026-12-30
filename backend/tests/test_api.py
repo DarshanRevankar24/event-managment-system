@@ -1209,3 +1209,16 @@ def test_adjacent_seat_finder_skips_gaps_and_picks_contiguous_seats_in_chat(api,
     chat_resp = api["client"].post("/api/chat", json={"message": "Book 2 seats for Test Concert"}, headers=headers)
     assert chat_resp.status_code == 200
     assert chat_resp.json()["booking_proposal"]["seat_labels"] == ["A3", "A4"]
+
+    # Follow-up multi-turn booking ("book 2") should resolve event from history
+    followup = api["client"].post(
+        "/api/chat",
+        json={
+            "message": "book 2",
+            "history": [{"role": "user", "content": "Tell me about Test Concert"}],
+        },
+        headers=headers,
+    )
+    assert followup.status_code == 200
+    assert followup.json()["booking_proposal"]["seat_labels"] == ["A3", "A4"]
+    assert "A3, A4" in followup.json()["reply"]

@@ -98,6 +98,8 @@ def _extract_intent_and_filters(message: str) -> tuple[str, dict[str, Any]]:
         filters["max_price"] = float(price_match.group(1))
 
     qty_match = re.search(r"\b(\d{1,2})\s*(?:seat|seats|ticket|tickets|pass|passes)\b", text)
+    if not qty_match:
+        qty_match = re.search(r"\b(?:book|reserve|hold)\s+(\d{1,2})\b", text)
     if qty_match:
         filters["quantity"] = max(1, min(10, int(qty_match.group(1))))
 
@@ -381,7 +383,14 @@ async def chat_assistant(
     """Database-grounded AI/NLP assistant powered by Groq with local fallback and MongoDB chat logging."""
     start = time.perf_counter()
     intent, filters = _extract_intent_and_filters(body.message)
-    db_context, matched_events = _gather_database_context(db, current_user, body.message, intent, filters)
+
+    # If user says "book 2 seats" as a follow-up, carry event context from recent history
+    search_text = body.message
+    if intent == "book_tickets" and body.history:
+        recent_ctx = " ".join(t.content for t in body.history[-4:])
+        search_text = f"{body.message} {recent_ctx}"
+
+    db_context, matched_events = _gather_database_context(db, current_user, search_text, intent, filters)
     proposal = (
         _build_booking_proposal(db, matched_events, filters.get("quantity", 1))
         if intent == "book_tickets"
@@ -391,21 +400,17 @@ async def chat_assistant(
     provider = "local-nlp"
     reply: Optional[str] = None
 
-    if settings.GROQ_API_KEY:
-        proposal_note = ""
-        if proposal is not None:
-            proposal_note = (
-                f"\n\nDraft Booking Prepared (NOT confirmed yet): {proposal.event_title}, "
-                f"Schedule ID {proposal.schedule_id}, "
-                f"{'Seats ' + ', '.join(proposal.seat_labels) if proposal.seat_labels else str(proposal.quantity) + 'x ' + str(proposal.ticket_type_name)}, "
-                f"Total ₹{proposal.estimated_total:.2f}. Tell the user to click 'Confirm & Book Now' below to finalize."
-            )
+    # When a draft booking card is generated, keep the reply 100% consistent with the exact card
+    if proposal is not None:
+        reply = _fallback_reply(intent, matched_events, db_context, proposal)
+        provider = f"groq:{settings.GROQ_MODEL}" if settings.GROQ_API_KEY else "local-nlp"
+    elif settings.GROQ_API_KEY:
         system_prompt = (
             "You are Gather AI, a helpful event booking assistant connected to a live PostgreSQL + MongoDB database. "
             "Answer the user's question directly and concisely using ONLY the live database facts below. "
             "Never invent events, prices, or seat counts. Clearly mention if an event is AVAILABLE or EVENT_CLOSED. "
             "Keep replies under 120 words and use clean bullet points when listing events.\n\n"
-            f"{db_context}{proposal_note}"
+            f"{db_context}"
         )
         messages = [{"role": "system", "content": system_prompt}]
         for turn in body.history[-6:]:
